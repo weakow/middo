@@ -32,6 +32,10 @@ Issue edits are bound to the project, stable issue ID and displayed revision. Co
 
 Execution is open or closed. Reading compares the last read revision to current content. Review is absent, current or changed since review.
 
+Workflow is a display projection of execution, not a separate editable state. It carries a kind (`open`, `progress`, `review`, `completed`, `cancelled` or `closed`), a display name and an optional source label. Plane retains its state name and optional state group. Older snapshots without the group still display the name. For GitHub and GitLab, only unambiguous, whole-label matches refine open issues. Scope prefixes such as `status::` are allowed. Closure reasons take precedence over labels. Filtering by stage never changes the open/closed partition used for ordering or counts.
+
+Neither workflow nor the optional Plane group enters the reading or review fingerprints. A label change can still affect reading without triggering a new review.
+
 Rust hashes a fixed JSON tuple with SHA-256 and prefixes the result with `read:v1:`. In order, the fields are title, body, closed flag, state reason, milestone ID, sorted label ID/name pairs and sorted lowercased assignee logins or Plane display names. The current GitHub adapter stores logins, so an account rename may appear as an assignment change. Label colors, timestamps, reactions and collection order have no effect. The `review:v1:` fingerprint uses the same encoding for just the title, body, closed flag and state reason.
 
 Only a successful complete baseline marks historical issues read. Leave them unreviewed. New issues and read-relevant changes are unread. Allow explicit read/unread and delayed read on dwell so quick traversal has no side effects. Explicit review records both displayed fingerprints even if a newer revision arrived. It does not change the read flag or replace a newer current review.

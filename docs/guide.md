@@ -108,9 +108,21 @@ The first complete sync starts with existing issues read. Upgraded projects use 
 
 Select an issue by clicking or using the arrow keys and keep it visible in the focused window for one second to mark it read. Automatic previews and refreshes leave it alone. Use **Mark as read** or **Mark as unread** in the reader toolbar for immediate control. Both work offline and affect only this local workspace. Marking an issue unread keeps it unread until the next deliberate visit or manual action.
 
+### Workflow stages
+
+The icon and text beside an issue show the same stage as the reader and Review Inbox. Hover over the stage to see the underlying open or closed state and any label used to identify the stage.
+
+- **GitHub and GitLab:** On open issues, labels such as `In Progress`, `WIP`, `status::in review`, `Ready for review` or `状态:进行中` indicate work in progress or in review. If the labels disagree or none match, Middo shows **Open** or **Reopened**. The reader still lists the original labels.
+- **Closed issues:** The provider state takes precedence over labels. GitHub can distinguish **Completed**, **Not planned** and **Duplicate**. Without a recognized reason, Middo shows **Closed**.
+- **Plane:** Middo shows the project's own state name, including custom names. Completed and cancelled work both count as closed.
+
+Search by stage name or choose a stage in the filter menu. **Open** and **Closed** always include all stages in that state. A Plane stage with the same name has a separate option such as **Stage: Open**. The milestone count and percentage include all issues in the group, even during search or filtering. **2/5 closed** means two issues are closed, not necessarily completed.
+
+Stages work offline from the last successful sync. **In Review** describes the work, not your personal review. Marking something read or reviewed never changes its stage.
+
 ## Review Inbox
 
-Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title or reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.
+Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title, stage or review reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.
 
 The first complete sync (or the last cached snapshot on upgrade) establishes a starting point. **New** means first seen afterward. **Changed** and **Changed since review** track title, description, open/closed state and state reason. Comments, labels and assignments do not trigger review.
 

@@ -1,4 +1,31 @@
-import type { InboxRow, Issue, Project } from "../lib/projects";
+import type { InboxRow, Issue, Project, Workflow } from "../lib/projects";
+
+// The browser preview has no native cache. Simulate workflow labels for sample edits.
+export function sampleWorkflow(labels: string[]): Workflow | undefined {
+  let result: Workflow | undefined;
+  for (const label of labels) {
+    const value = label
+      .trim()
+      .replace(/^(status|workflow|state|状态)\s*::?\s*/i, "")
+      .replace(/[-_]/g, " ")
+      .toLowerCase();
+    const stage = ["in progress", "wip", "进行中", "开发中"].includes(value)
+      ? ({ kind: "progress", name: "In Progress" } as const)
+      : [
+            "in review",
+            "ready for review",
+            "待审核",
+            "审核中",
+            "待审查",
+          ].includes(value)
+        ? ({ kind: "review", name: "In Review" } as const)
+        : undefined;
+    if (!stage) continue;
+    if (result && result.kind !== stage.kind) return;
+    result ??= { ...stage, label };
+  }
+  return result;
+}
 
 export function sampleRevision(issue: Issue) {
   return JSON.stringify([issue.title, issue.body, issue.closed]);
@@ -24,6 +51,7 @@ export function sampleInbox(
         title: i.title,
         updated: i.updated,
         closed: i.closed,
+        workflow: i.workflow,
         reason: last ? "Changed since review" : baseline ? "Changed" : "New",
       });
     }
@@ -35,20 +63,29 @@ export function sampleInbox(
 function ticket(
   number: number,
   title: string,
-  label: string,
+  label: string | string[],
   day: number,
   body: string,
   milestone?: string,
-  closed = false,
+  closed: boolean | "completed" | "not_planned" = false,
   unread = false,
 ): Issue {
+  const labels = Array.isArray(label) ? label : [label];
   return {
     number,
     title,
-    labels: [{ name: label }],
+    labels: labels.map((name) => ({ name })),
     body,
     milestone,
-    closed,
+    closed: !!closed,
+    workflow:
+      closed === "completed"
+        ? { kind: "completed", name: "Completed" }
+        : closed === "not_planned"
+          ? { kind: "cancelled", name: "Not planned" }
+          : closed
+            ? undefined
+            : sampleWorkflow(labels),
     unread,
     updated: "2026-06-" + String(day).padStart(2, "0"),
     created: new Date(Date.UTC(2026, 4, 1, number)).toISOString(),
@@ -109,7 +146,7 @@ await client.append(session.id, file.slice(offset))
       ticket(
         246,
         "Show pending changes while offline",
-        "Design",
+        ["Design", "In Progress"],
         17,
         "Display a small cloud icon beside unsent documents.\n\n## States\n\n- Waiting for connection\n- Sending changes\n- Retry required",
         sync,
@@ -119,7 +156,7 @@ await client.append(session.id, file.slice(offset))
       ticket(
         243,
         "Draft disappears on window restore",
-        "Bug",
+        ["Bug", "status::in review"],
         16,
         "## Reproduction\n\n1. Disconnect the network.\n2. Create a draft and close the window.\n3. Reopen Atlas.\n\nThe draft appears only after a second launch.",
         sync,
@@ -133,7 +170,7 @@ await client.append(session.id, file.slice(offset))
         14,
         "Keep the last 20 documents available offline. Clear cached files on sign-out.",
         sync,
-        true,
+        "completed",
       ),
       ticket(
         237,
@@ -142,7 +179,7 @@ await client.append(session.id, file.slice(offset))
         12,
         "Retry transient network failures twice before offering a manual retry.",
         sync,
-        true,
+        "not_planned",
       ),
       ticket(
         251,

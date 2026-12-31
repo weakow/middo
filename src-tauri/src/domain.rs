@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod workflow;
+pub use workflow::Workflow;
+
 // Keep existing numeric JSON (including revision inputs) and preserve full Plane UUIDs.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -54,6 +57,8 @@ pub struct Issue {
     pub author: String,
     pub closed: bool,
     pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plane_group: Option<String>,
     pub milestone_id: Option<RemoteId>,
     pub labels: Vec<Label>,
     pub assignees: Vec<String>,
@@ -134,6 +139,7 @@ impl Issue {
 pub struct CachedIssue {
     #[serde(flatten)]
     pub issue: Issue,
+    pub workflow: Workflow,
     pub revision: String,
     pub review_revision: Option<String>,
     pub reviewed: bool,

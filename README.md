@@ -34,7 +34,9 @@ Select **Atlas**, press `/` and type `#248`. You should see “Resume uploads af
 | Clear search                      | `Esc`                                |
 | Resize a pane                     | `Tab` to its divider, then `←` / `→` |
 
-Search matches titles, bodies and labels. A standalone issue number such as `#248` selects an exact match.
+Search matches titles, bodies, labels and workflow stages. A standalone issue number such as `#248` selects an exact match.
+
+In **Atlas**, choose **In Review** from **Filter issues** to see #243. The same stage appears in the list, reader and Review Inbox. **Open** includes work in progress and in review. Milestone counts show how many issues are closed, even when a filter hides some of them. See [workflow stages](docs/guide.md#workflow-stages) for how Middo reads provider states and labels.
 
 Drag an issue to another milestone or **No Milestone**. In **Manual** mode, drag within a group or use **Option/Alt + ↑/↓** to set a personal order. **Sort issues** also offers Updated, Created and Number. Open issues always come first. Sample changes last only for this session.
 

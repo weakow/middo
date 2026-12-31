@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 export type RemoteId = number | string;
+export type Workflow = {
+  kind: "open" | "progress" | "review" | "completed" | "cancelled" | "closed";
+  name: string;
+  label?: string;
+};
 export function gitId(id: RemoteId | undefined) {
   if (typeof id !== "number" || id <= 0)
     throw "This action requires a GitHub or GitLab project.";
@@ -9,6 +14,7 @@ export type Issue = {
   id?: RemoteId;
   identifier?: string;
   reason?: string | null;
+  workflow?: Workflow;
   number: number;
   title: string;
   body: string;
@@ -80,7 +86,7 @@ export function displayHost(host: string) {
 }
 export type InboxRow = Pick<
   Issue,
-  "number" | "identifier" | "title" | "updated" | "closed"
+  "number" | "identifier" | "title" | "updated" | "closed" | "workflow"
 > & {
   project: number | string;
   issue: RemoteId;

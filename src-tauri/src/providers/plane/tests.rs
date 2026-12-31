@@ -192,6 +192,18 @@ fn keeps_html_inert_and_uuid_read_history_durable() {
         );
         assert_eq!(storage::projects(&db).await.unwrap()[0].remote_id, remote);
         let cached = storage::cached(&db, id).await.unwrap();
+        for (number, group, name) in [
+            (42, "started", "In progress"),
+            (420, "cancelled", "Cancelled"),
+        ] {
+            let row = cached
+                .issues
+                .iter()
+                .find(|r| r.issue.number == number)
+                .unwrap();
+            assert_eq!(row.issue.plane_group.as_deref(), Some(group));
+            assert_eq!(row.workflow.name, name);
+        }
         assert_eq!(cached.milestones[0].open_issues, 1);
         assert!(cached.issues.iter().all(|i| !i.unread));
         let item_id = first.id;

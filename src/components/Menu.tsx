@@ -1,13 +1,15 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 export function Choice({
+  ref,
   label,
   children,
   value,
   options,
   change,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   label: string;
   children: ReactNode;
   value: string;
@@ -16,7 +18,7 @@ export function Choice({
 }) {
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label={label} title={label}>
+      <Menu.Trigger ref={ref} aria-label={label} title={label}>
         {children}
       </Menu.Trigger>
       <Menu.Portal>

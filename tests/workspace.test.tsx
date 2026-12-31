@@ -83,9 +83,10 @@ it("filters by state and changes appearance", async () => {
   await user.click(
     await screen.findByRole("menuitemradio", { name: "Closed" }),
   );
-  expect(
-    within(document.querySelector("section")!).queryByLabelText("Open"),
-  ).toBeNull();
+  const rows = document.querySelectorAll("button.issue");
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) expect(row.getAttribute("data-closed")).toBe("true");
+  expect(screen.getByText("Not planned")).toBeTruthy();
   const appearance = screen.getByLabelText("Appearance");
   const selected = screen.getByRole("heading", { level: 1 });
   appearance.focus();
@@ -117,6 +118,109 @@ it("keeps embedded HTML, links and remote images inert", () => {
 import { desktop, github, gitlab, plane } from "../src/lib/native";
 import { workspace, type Saved } from "../src/lib/projects";
 import { waitFor } from "@testing-library/react";
+
+it("shows stages independently from unread, local review and the closed count", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const reader = () => within(screen.getByRole("article"));
+  const stage = (number: number) =>
+    within(
+      document.querySelector<HTMLElement>(`.issue[data-number="${number}"]`)!,
+    );
+  expect(stage(248).getByText("Open")).toBeTruthy();
+  expect(stage(246).getByText("In Progress")).toBeTruthy();
+  expect(stage(243).getByText("In Review")).toBeTruthy();
+  expect(stage(239).getByText("Completed")).toBeTruthy();
+  expect(stage(237).getByText("Not planned")).toBeTruthy();
+  expect(
+    screen.getByText(/Offline mode/, { selector: ".groupTitle" }).textContent,
+  ).toContain("2/5 closed");
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(reader().getByText("In Review")).toBeTruthy();
+  expect(
+    reader().getByTitle("Open · In Review · Label: status::in review"),
+  ).toBeTruthy();
+  await user.click(screen.getByText("Mark reviewed"));
+  expect(reader().getByText("Reviewed")).toBeTruthy();
+  expect(stage(243).getByLabelText("Unread")).toBeTruthy();
+  expect(stage(243).getByText("In Review")).toBeTruthy();
+  await user.keyboard("/not planned");
+  expect(reader().getByTitle("Closed · Not planned")).toBeTruthy();
+  expect(stage(237).getByText("Not planned")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByLabelText("Review Inbox"));
+  await user.keyboard("in progress");
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("In Progress")).toBeTruthy();
+  expect(dialog.getByText(/#246 · New/)).toBeTruthy();
+  await user.keyboard("{Enter}");
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute("data-number")).toBe("246"),
+  );
+  expect(
+    reader().getByTitle("Open · In Progress · Label: In Progress"),
+  ).toBeTruthy();
+});
+
+it("recomputes sample workflow hints on edits without changing local review", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByText("Mark reviewed"));
+  const edit = async (label: string) => {
+    await user.click(screen.getByLabelText("Edit issue"));
+    await user.type(screen.getByLabelText("Labels"), `{Enter}${label}`);
+    await user.click(screen.getByText("Save changes"));
+  };
+  await edit("状态::进行中");
+  expect(
+    within(screen.getByRole("article")).getByText("In Progress"),
+  ).toBeTruthy();
+  await edit("status:in-review");
+  expect(within(screen.getByRole("article")).getByText("Open")).toBeTruthy();
+  expect(screen.getByText("Reviewed")).toBeTruthy();
+});
+
+it("filters by stage without changing milestone totals or the open/closed partition", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const filter = screen.getByLabelText("Filter issues");
+  const choose = async (name: string) => {
+    filter.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("menuitemradio", { name }));
+    await waitFor(() => expect(document.activeElement).toBe(filter));
+  };
+  await choose("In Review");
+  expect(document.querySelectorAll(".issue")).toHaveLength(1);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+    /Draft disappears/,
+  );
+  expect(screen.getByRole("button", { name: /2\/5 closed 40%/ })).toBeTruthy();
+  await choose("Open");
+  expect(
+    screen.getByRole("button", { name: /pending changes.*In Progress/ }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: /Draft disappears.*In Review/ }),
+  ).toBeTruthy();
+  await choose("Completed");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+    /Cache recent/,
+  );
+  expect(screen.queryByText("Not planned")).toBeNull();
+  await choose("In Review");
+  await user.click(screen.getByLabelText("Edit issue"));
+  await user.clear(screen.getByLabelText("Labels"));
+  await user.click(screen.getByText("Save changes"));
+  expect(
+    within(screen.getByTestId("issues")).getByText("No matching issues"),
+  ).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(filter));
+  await choose("All");
+  expect(
+    screen.getByRole("button", { name: /Draft disappears.*Open/ }),
+  ).toBeTruthy();
+});
 
 it("edits sample details without writing to a provider and cancels safely", async () => {
   const user = userEvent.setup();
@@ -1593,9 +1697,21 @@ it("reads cached Plane work items by identifier and binds read actions to their 
   render(<App />);
   await screen.findByText("Plane disconnected · Cached data");
   await screen.findByRole("heading", { name: base.title });
-  expect(screen.getByText("In progress")).toBeTruthy();
+  expect(screen.getAllByText("In progress")).toHaveLength(2);
+  screen.getByLabelText("Filter work items").focus();
+  await user.keyboard("{Enter}");
+  await user.click(
+    await screen.findByRole("menuitemradio", { name: "Cancelled" }),
+  );
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+    "Old paths",
+  );
+  screen.getByLabelText("Filter work items").focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitemradio", { name: "All" }));
   expect(screen.getByText("Assigned to Riley")).toBeTruthy();
   expect(screen.getByText("View offline").tagName).toBe("STRONG");
+  screen.getByRole("button", { name: /Download a route/ }).focus();
   await user.keyboard("{ArrowDown}");
   expect(screen.getByRole("heading", { name: "Old paths" })).toBeTruthy();
   await user.keyboard("/map-42");
@@ -1612,7 +1728,7 @@ it("reads cached Plane work items by identifier and binds read actions to their 
   );
   await user.keyboard("/#420");
   expect(screen.getByRole("heading", { name: "Old paths" })).toBeTruthy();
-  expect(screen.getByText("Cancelled")).toBeTruthy();
+  expect(screen.getAllByText("Cancelled")).toHaveLength(2);
   await user.keyboard("{Escape}");
   vi.spyOn(plane, "discover").mockResolvedValue(null);
   await user.click(screen.getByRole("button", { name: "Add project" }));
@@ -1635,6 +1751,10 @@ it("keeps connected Plane work items read-only while allowing local review and o
     revision: `read-${number}`,
     review_revision: `review-${number}`,
     title: `Route ${number}`,
+    workflow:
+      number === 42
+        ? { kind: "open" as const, name: "Open" }
+        : { kind: "progress" as const, name: "Field checks" },
     unread: false,
     closed: false,
     milestone_id: group,
@@ -1662,6 +1782,14 @@ it("keeps connected Plane work items read-only while allowing local review and o
   const review = vi.spyOn(workspace, "review").mockResolvedValue();
   render(<App />);
   await screen.findByRole("heading", { name: "Route 42" });
+  screen.getByLabelText("Filter work items").focus();
+  await user.keyboard("{Enter}");
+  expect(
+    await screen.findByRole("menuitemradio", { name: "Open" }),
+  ).toBeTruthy();
+  await user.click(screen.getByRole("menuitemradio", { name: "Stage: Open" }));
+  expect(document.querySelectorAll(".issue")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "Route 42" })).toBeTruthy();
   for (const name of [
     "New issue",
     "Manage milestones",
@@ -1673,6 +1801,9 @@ it("keeps connected Plane work items read-only while allowing local review and o
   }
   await user.click(screen.getByLabelText("Review Inbox"));
   await user.keyboard("map-41");
+  expect(
+    within(screen.getByRole("dialog")).getByText("Field checks"),
+  ).toBeTruthy();
   expect(
     await screen.findByText(/work.test\/trails\/Trail maps · MAP-41/),
   ).toBeTruthy();

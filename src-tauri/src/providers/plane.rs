@@ -604,6 +604,7 @@ pub async fn changes(
                 .unwrap_or_else(|| "Unknown".into()),
             closed,
             reason: Some(state.name.clone()),
+            plane_group: Some(state.group.clone()),
             milestone_id: None,
             labels: item_labels,
             assignees: item.assignees.iter().map(user_name).collect(),

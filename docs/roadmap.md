@@ -34,6 +34,8 @@ Project settings support local display names, persistent ordering and confirmed 
 
 **Review Inbox.** Local revision-aware review and cross-project navigation work from the cache. Synthetic tests cover same-number issues across providers, baseline upgrades and changes during review.
 
+**Workflow stages.** The list, reader and Review Inbox show provider states, closure reasons and unambiguous workflow labels. Stage search and filters leave milestone closed counts and personal reviews independent. Synthetic tests cover all three providers and older offline snapshots. A packaged macOS sample check covered light and dark appearances, narrow panes and keyboard navigation from the inbox. No live provider writes were used.
+
 **macOS sample validation.** Packaged desktop sessions covered keyboard reordering, editing and creating issues, creating a milestone without losing issue selection, quoting a comment and returning to it, and opening and reviewing a result in another project. The inbox count changed independently of the unread count. No provider writes were used for these checks.
 
 **Local upgrade validation.** The rebuilt Mac workspace reopened with two saved projects, cached issues, no sample projects and the new controls visible. The frontend suite passed 61 tests. Rust passed 40 tests in both default and local-workspace configurations, with the optional OS keyring round trip skipped. This checks local behavior, not live write permissions or provider acceptance.

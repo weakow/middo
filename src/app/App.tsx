@@ -41,6 +41,7 @@ import { useReading } from "./useReading";
 import { useProjects } from "./useProjects";
 import { Choice } from "../components/Menu";
 import { Reader } from "../components/Reader";
+import { workflowOf } from "../components/IssueStatus";
 import { Activity } from "../components/Activity";
 import { IssueEditor } from "../components/IssueEditor";
 import { MilestoneManager } from "../components/MilestoneManager";
@@ -267,6 +268,8 @@ function Shell() {
     </Group>
   );
 }
+const stateFilters = ["All", "Open", "Closed"];
+
 function Workspace({
   model,
   project,
@@ -278,6 +281,8 @@ function Workspace({
 }) {
   const [query, search] = useState("");
   const [filter, filterBy] = useState("All");
+  const filters = new Set(stateFilters);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const [selection, pick] = useState<RemoteId>();
   const isPlane = model.active && providerOf(model.active.host) === "Plane";
   const noun = isPlane ? "work items" : "issues";
@@ -326,7 +331,7 @@ function Workspace({
       items: [] as Issue[],
       all: [] as Issue[],
       total: 0,
-      done: 0,
+      closedCount: 0,
       shut: collapsed[id] ?? (!term && filter === "All" && !!m.closed),
     };
   });
@@ -341,8 +346,17 @@ function Workspace({
         : (byMilestone.get(project.repo + "/" + key) ?? unassigned);
     group.total++;
     group.all.push(issue);
-    if (issue.closed) group.done++;
-    if (filter !== "All" && issue.closed !== (filter === "Closed")) continue;
+    if (issue.closed) group.closedCount++;
+    const stage = workflowOf(issue).name;
+    // A custom Plane stage can have the same name as an aggregate filter.
+    const option =
+      isPlane && (stateFilters.includes(stage) || stage.startsWith("Stage: "))
+        ? `Stage: ${stage}`
+        : stage;
+    filters.add(option);
+    if (filter === "Open" || filter === "Closed") {
+      if (issue.closed !== (filter === "Closed")) continue;
+    } else if (filter !== "All" && option !== filter) continue;
     if (exactNumber !== undefined) {
       if (issue.number !== Number(exactNumber)) continue;
     } else if (exactIdentifier) {
@@ -352,6 +366,7 @@ function Workspace({
       ![
         issue.title,
         issue.body,
+        stage,
         ...issue.labels.map((l) => l.name),
         "#" + issue.number,
         issue.identifier ?? "",
@@ -361,6 +376,8 @@ function Workspace({
     group.items.push(issue);
     count++;
   }
+  // Keep the selected stage available even if the last matching issue changes.
+  filters.add(filter);
   const displayed = groups.filter(
     (g) => dragging || g.items.length || (!term && filter === "All"),
   );
@@ -455,7 +472,8 @@ function Workspace({
     const row = list.current?.querySelector<HTMLButtonElement>(
       `[data-number="${focusNumber}"]`,
     );
-    row?.focus({ preventScroll: true });
+    // Editing a workflow label can remove the edited issue from the filter.
+    (row ?? filterButton.current)?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
     setFocusNumber(undefined);
   }, [focusNumber]);
@@ -553,7 +571,7 @@ function Workspace({
             </button>
             <strong>{isPlane ? "Work items" : "Issues"}</strong>
             <span className="muted">{count}</span>
-            <div className="ml-auto flex">
+            <div className="ml-auto flex min-w-0">
               {!isPlane && (
                 <>
                   <button
@@ -584,13 +602,16 @@ function Workspace({
                 <ArrowDownWideNarrow />
               </Choice>
               <Choice
+                ref={filterButton}
                 label={`Filter ${noun}`}
                 value={filter}
                 change={filterBy}
-                options={["All", "Open", "Closed"]}
+                options={[...filters]}
               >
                 <ListFilter />
-                {filter}
+                <span className="filterValue truncate" title={filter}>
+                  {filter}
+                </span>
               </Choice>
             </div>
           </div>
@@ -684,14 +705,22 @@ function Workspace({
                 >
                   <ChevronRight className={g.shut ? "" : "rotate-90"} />
                   {g.name}
-                  <span className="ml-auto">
-                    {g.done}/{g.total}
+                  <span
+                    className="groupProgress"
+                    title={`${g.closedCount} of ${g.total} closed`}
+                  >
+                    {g.closedCount}/{g.total} closed{" "}
+                    <progress
+                      aria-hidden="true"
+                      value={g.closedCount}
+                      max={g.total || 1}
+                    />
+                    {g.total > 0 && (
+                      <span>
+                        {Math.round((100 * g.closedCount) / g.total)}%
+                      </span>
+                    )}
                   </span>
-                  <progress
-                    aria-label="Completed"
-                    value={g.done}
-                    max={g.total || 1}
-                  />
                 </button>
                 {!g.shut &&
                   g.items.map((i) => (

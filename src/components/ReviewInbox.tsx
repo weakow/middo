@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Inbox, X } from "lucide-react";
 import type { useProjects } from "../app/useProjects";
 import { displayHost } from "../lib/projects";
-import { Status } from "./Reader";
+import { IssueStatus, workflowOf } from "./IssueStatus";
 
 type Model = ReturnType<typeof useProjects>;
 
@@ -64,7 +64,7 @@ function Queue({
         ),
   );
   const rows = model.inbox.filter((row) =>
-    `${sources.get(row.project)} #${row.number} ${row.identifier ?? ""} ${row.title} ${row.reason}`
+    `${sources.get(row.project)} #${row.number} ${row.identifier ?? ""} ${row.title} ${row.reason} ${workflowOf(row).name}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -105,7 +105,7 @@ function Queue({
       <input
         ref={input}
         aria-label="Search inbox"
-        placeholder="Filter by project, issue or reason"
+        placeholder="Filter by project, issue, stage or reason"
         value={query}
         onChange={(e) => search(e.target.value)}
       />
@@ -133,14 +133,14 @@ function Queue({
               close();
             }}
           >
-            <Status closed={row.closed} />
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span className="block truncate">{row.title}</span>
               <small className="block wrap-anywhere">
                 {sources.get(row.project)} ·{" "}
                 {row.identifier ?? `#${row.number}`} · {row.reason}
               </small>
             </span>
+            <IssueStatus item={row} />
           </button>
         ))}
       </div>

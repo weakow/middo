@@ -522,10 +522,12 @@ pub async fn set_issue_read(
 #[test]
 fn moves_require_the_displayed_revision_and_a_different_project_milestone() {
     use serde_json::json;
+    let issue: Issue = serde_json::from_value(json!({"id":910,"number":7,"title":"Issue","body":"","author":"a",
+        "closed":false,"milestone_id":42,"labels":[],"assignees":[],"created":"a","updated":"b","url":"url"})).unwrap();
     let cache = CachedProject {
         issues: vec![crate::domain::CachedIssue {
-            issue: serde_json::from_value(json!({"id":910,"number":7,"title":"Issue","body":"","author":"a",
-              "closed":false,"milestone_id":42,"labels":[],"assignees":[],"created":"a","updated":"b","url":"url"})).unwrap(),
+            workflow: issue.workflow(),
+            issue,
             revision: "displayed".into(),
             review_revision:None,
             reviewed:false,

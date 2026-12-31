@@ -170,13 +170,16 @@ pub async fn cached(pool: &SqlitePool, id: i64) -> sqlx::Result<CachedProject> {
     .await?
     .into_iter()
     .map(
-        |(Json(issue), revision, unread, position, review_revision, reviewed)| CachedIssue {
-            issue,
-            revision,
-            review_revision,
-            reviewed,
-            unread,
-            position,
+        |(Json::<Issue>(issue), revision, unread, position, review_revision, reviewed)| {
+            CachedIssue {
+                workflow: issue.workflow(),
+                issue,
+                revision,
+                review_revision,
+                reviewed,
+                unread,
+                position,
+            }
         },
     )
     .collect();

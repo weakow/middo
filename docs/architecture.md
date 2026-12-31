@@ -48,6 +48,8 @@ Rust excludes concurrent sync for the same project and caps network jobs at two.
 
 ## Moving issues between milestones
 
+`cached_project` and `inbox` derive the same workflow from the cached issue in `domain/workflow.rs`. The inbox query removes the description before decoding issue metadata and keeps the personal review reason separate. The optional Plane state group travels in the existing JSON payload. No migration, additional provider request or workflow write is needed. React shares `IssueStatus` across views and filters locally. Only samples simulate label changes in the frontend.
+
 Same-group sorting is independent of remote moves. React retains each project's sort mode as a layout preference. `order_issues` validates the complete permutation of one milestone and state under a SQLite write lock, including rows hidden by filters. Migration 0005 stores stable IDs and positions outside the replaceable cache. Sync drops positions for removed or regrouped issues. No provider access is needed.
 
 React uses dnd-kit for pointer dragging and a shared destination dialog for keyboard and reader actions. Sample moves change session state only. For real projects, confirmation invokes `move_issue` with the saved project ID, stable issue ID, displayed revision and destination. Refresh, removal and moves share a per-project lock. Rust validates the cached assignment and destination, resolves the repository by ID and checks the current provider issue before writing. The remote read and write are separate requests, not an atomic compare-and-swap.

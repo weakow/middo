@@ -2,25 +2,10 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import sanitize from "rehype-sanitize";
 import highlight from "rehype-highlight";
-import {
-  CircleCheck,
-  CircleDot,
-  Milestone,
-  Copy,
-  Check,
-  Pencil,
-} from "lucide-react";
+import { Milestone, Copy, Check, Pencil } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Issue } from "../lib/projects";
-export function Status({ closed }: { closed: boolean }) {
-  const Icon = closed ? CircleCheck : CircleDot;
-  return (
-    <Icon
-      aria-label={closed ? "Closed" : "Open"}
-      className={closed ? "closed" : "open"}
-    />
-  );
-}
+import { IssueStatus } from "./IssueStatus";
 function Code({ children }: { children?: ReactNode }) {
   const [state, set] = useState("Copy code");
   return (
@@ -106,11 +91,8 @@ export function Reader({
   return (
     <article>
       <div className="bar">
-        <span className="flex items-center gap-2">
-          <Status closed={i.closed} />
-          {i.closed ? "Closed" : "Open"}
-        </span>
-        <span className="muted">/</span> {i.identifier ?? `Issue #${i.number}`}
+        <IssueStatus item={i} />
+        <span className="truncate">{i.identifier ?? `Issue #${i.number}`}</span>
         {edit && (
           <button title="Edit issue" aria-label="Edit issue" onClick={edit}>
             <Pencil />
@@ -168,9 +150,6 @@ export function Reader({
                 <Milestone />
                 {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
               </>
-            )}
-            {i.identifier && i.reason && (
-              <span className="tag">{i.reason}</span>
             )}
             {i.identifier && !!i.assignees?.length && (
               <span className="muted ml-2">

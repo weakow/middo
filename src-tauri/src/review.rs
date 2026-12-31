@@ -1,15 +1,14 @@
 use crate::{
-    domain::{Issue, RemoteId},
+    domain::{Issue, RemoteId, Workflow},
     storage::DB,
     sync::Workspace,
 };
-use sqlx::{types::Json, SqliteConnection, SqlitePool};
+use sqlx::{types::Json, Row as _, SqliteConnection, SqlitePool};
 use tauri::State;
 
-#[derive(sqlx::FromRow, serde::Serialize)]
+#[derive(serde::Serialize)]
 pub struct Row {
     project: i64,
-    #[sqlx(try_from = "String")]
     issue: RemoteId,
     #[serde(skip_serializing_if = "Option::is_none")]
     identifier: Option<String>,
@@ -17,6 +16,7 @@ pub struct Row {
     title: String,
     updated: String,
     closed: bool,
+    workflow: Workflow,
     reason: String,
 }
 
@@ -73,12 +73,25 @@ pub async fn upgrade(pool: &SqlitePool) -> sqlx::Result<()> {
 }
 
 async fn list(pool: &SqlitePool) -> sqlx::Result<Vec<Row>> {
-    sqlx::query_as(
-        "SELECT r.project,CAST(r.issue AS TEXT) AS issue,r.number,r.title,r.updated,r.closed,r.reason,
-                json_extract(i.payload,'$.identifier') AS identifier
+    sqlx::query(
+        "SELECT r.project, r.reason, json_replace(i.payload,'$.body','') AS summary
          FROM review_inbox r JOIN issues i ON r.project=i.project AND r.issue=i.remote_id
          ORDER BY julianday(r.updated) DESC,r.project,r.number DESC",
     )
+    .try_map(|row: sqlx::sqlite::SqliteRow| {
+        let Json(i): Json<Issue> = row.try_get("summary")?;
+        Ok(Row {
+            project: row.try_get("project")?,
+            reason: row.try_get("reason")?,
+            workflow: i.workflow(),
+            issue: i.id,
+            identifier: i.identifier,
+            number: i.number,
+            title: i.title,
+            updated: i.updated,
+            closed: i.closed,
+        })
+    })
     .fetch_all(pool)
     .await
 }
@@ -168,6 +181,11 @@ fn reviews_follow_content_not_reading_or_metadata_and_survive_removal() {
         .unwrap();
         assert!(list(&db).await.unwrap().is_empty());
         snapshot.issues[0].assignees.push("casey".into());
+        snapshot.issues[0].labels.push(crate::domain::Label {
+            id: 1.into(),
+            name: "status::in progress".into(),
+            color: "abc".into(),
+        });
         snapshot.issues[0].milestone_id = Some(8.into());
         save(&db, a, "org/maps", &snapshot, 2, false, 0)
             .await
@@ -183,6 +201,11 @@ fn reviews_follow_content_not_reading_or_metadata_and_survive_removal() {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].reason, "Changed");
         assert_eq!(rows[1].reason, "New");
+        assert_eq!(rows[0].workflow.name, "In Progress");
+        assert_eq!(
+            rows[1].workflow,
+            cached(&db, b).await.unwrap().issues[0].workflow
+        );
         let displayed = |i: &Issue| Review {
             project: a,
             issue: i.id,
@@ -197,7 +220,9 @@ fn reviews_follow_content_not_reading_or_metadata_and_survive_removal() {
             .await
             .unwrap();
         mark(&db, &old).await.unwrap();
-        assert_eq!(list(&db).await.unwrap()[0].reason, "Changed since review");
+        let rows = list(&db).await.unwrap();
+        assert_eq!(rows[0].reason, "Changed since review");
+        assert_eq!(rows[0].workflow.name, "Closed");
         mark(&db, &displayed(&snapshot.issues[0])).await.unwrap();
         assert!(mark(&db, &old).await.is_err());
         assert!(cached(&db, a).await.unwrap().issues[0].unread);

@@ -422,6 +422,7 @@ fn normalize(
             author: t.author.map_or_else(|| "ghost".into(), |u| u.username),
             closed: t.state == "closed",
             reason: None,
+            plane_group: None,
             milestone_id: t.milestone.map(|m| m.id.into()),
             labels: t
                 .labels
@@ -515,6 +516,8 @@ mod tests {
             assert_eq!(first.assignees, ["max"]);
             assert_eq!(first.author, "sam");
             assert!(data.issues[1].closed);
+            assert_eq!(data.issues[1].workflow().name, "Closed");
+            assert_eq!(first.workflow().name, "Open");
             assert!(data.issues[1].body.is_empty());
             for (remote, rows) in [
                 (818, [ISSUES, MILESTONES, LABELS]),

@@ -194,6 +194,7 @@ fn normalize(
             author: t.user.map_or_else(|| "ghost".into(), |u| u.login),
             closed: t.state == "closed",
             reason: t.state_reason,
+            plane_group: None,
             milestone_id: t.milestone.map(|m| m.id.into()),
             labels: t.labels,
             assignees: t.assignees.into_iter().map(|u| u.login).collect(),
@@ -337,6 +338,7 @@ mod cache_tests {
         assert_eq!(data.issues.len(), 1);
         assert_eq!(data.issues[0].milestone_id, Some(data.milestones[0].id));
         assert!(data.issues[0].closed);
+        assert_eq!(data.issues[0].workflow().name, "Completed");
         assert_eq!(data.issues[0].body, "");
         assert!(normalize(vec![serde_json::json!({"id":1})], vec![]).is_err());
     }

@@ -22,7 +22,12 @@ import {
   type Milestone,
   type MilestoneDraft,
 } from "../lib/projects";
-import { projects, sampleInbox, sampleRevision } from "../fixtures/projects";
+import {
+  projects,
+  sampleInbox,
+  sampleRevision,
+  sampleWorkflow,
+} from "../fixtures/projects";
 
 const refreshMs = { active: 60_000, inactive: 300_000 };
 const local = {
@@ -317,6 +322,7 @@ export function useProjects() {
         ...details,
         author: "You",
         closed: false,
+        workflow: sampleWorkflow(details.labels),
         updated: now,
         created: now,
         labels: details.labels.map((name) => ({ name })),
@@ -373,6 +379,9 @@ export function useProjects() {
             : {
                 ...i,
                 ...details,
+                workflow: i.closed
+                  ? i.workflow
+                  : sampleWorkflow(details.labels),
                 labels: details.labels.map((name) => ({ name })),
                 updated: new Date().toISOString(),
               },
