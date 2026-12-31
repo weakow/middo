@@ -14,7 +14,9 @@ Rust normalizes provider issues and milestones. SQLite separates project members
 
 ## Issue relationships
 
-A relationship belongs to one source project and stable issue ID. It records a kind (`parent`, `child`, `blocks`, `blocked_by`, `related` or `duplicate`) and a target ID on the same provider site or Plane workspace. Resolve targets against active project snapshots, never by matching a bare issue number across repositories. Exclude self-references and duplicate edges. An ambiguous or uncached target contributes to the group size but has no navigable summary. Only show a closed fraction if every child resolves.
+A relationship belongs to one source project and stable issue ID. It records a kind (`parent`, `child`, `blocks`, `blocked_by`, `related` or `duplicate`) and a target ID on the same provider site or Plane workspace. Resolve targets against active project snapshots, never by matching a bare issue number across repositories. Exclude self-references and duplicate edges. An ambiguous or unresolved target contributes to the group size but has no navigable summary. Only show a closed fraction if every child resolves.
+
+A child edge may also contain a read-only GitLab Task from the same project when the hierarchy identifies its canonical project path and number. Prefer an ordinary issue matching the stable ID when available. Task previews belong to the parent lookup only and never create standalone issues, review entries, ordering positions or read history.
 
 The project snapshot may contain a parent ID. A separate lookup distinguishes unknown relationships from a verified empty list. Neither hierarchy metadata nor relationship changes enter read or review revisions. Removing the source issue or its project clears the lookup. Removing a target project makes its issues unavailable to other projects.
 

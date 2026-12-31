@@ -102,6 +102,7 @@ export type Relation = {
       > & {
         project: RemoteId;
         id: RemoteId;
+        task?: Issue;
       })
     | null;
 };

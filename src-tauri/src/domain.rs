@@ -91,10 +91,23 @@ pub enum RelationKind {
     Duplicate,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Relation {
     pub kind: RelationKind,
     pub target: RemoteId,
+    // GitLab tasks can be visible in the hierarchy but absent from REST issues.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<Box<Issue>>,
+}
+
+impl Relation {
+    pub fn new(kind: RelationKind, target: RemoteId) -> Self {
+        Self {
+            kind,
+            target,
+            task: None,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

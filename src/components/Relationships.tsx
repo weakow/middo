@@ -1,4 +1,10 @@
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import { GitFork, Link2, RefreshCw } from "lucide-react";
 import {
   workspace,
@@ -7,8 +13,11 @@ import {
   type Saved,
   type Destination,
   type Relation,
+  type RemoteId,
 } from "../lib/projects";
 import { IssueStatus } from "./IssueStatus";
+import { Reader } from "./Reader";
+import { IssueLinks, referenceResolver } from "./IssueLinks";
 
 const headings = {
   parent: "Parent issue",
@@ -19,22 +28,66 @@ const headings = {
   duplicate: "Duplicate",
 };
 
-export function Relationships({
+function TaskPreview({
+  task,
+  back,
+  dismiss,
+}: {
+  task: Issue;
+  back: { label: string; go: () => void };
+  dismiss: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  useLayoutEffect(() => {
+    dialog.current?.querySelector("button")?.focus();
+  }, [task.id]);
+  return (
+    <dialog
+      ref={dialog}
+      className="taskPreview"
+      aria-label={`Task #${task.number}`}
+      onCancel={dismiss}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" ||
+          ((event.metaKey || event.ctrlKey) && event.key === "[")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") dismiss();
+          else back.go();
+        }
+      }}
+    >
+      <Reader key={task.id} issue={task} task back={back} />
+    </dialog>
+  );
+}
+
+export function RelatedReader({
   issue,
   project,
   active,
   saved,
+  samples,
   connected,
-  follow,
+  follow: followIssue,
+  ...reader
 }: {
-  issue: Issue;
   project: Project;
   active?: Saved;
   saved: Saved[];
+  samples: Project[];
   connected: boolean;
   follow: (target: Destination) => void;
-}) {
+} & ComponentProps<typeof Reader>) {
   const [links, setLinks] = useState<Relation[] | null>(null);
+  const [trail, setTrail] = useState<RemoteId[]>([]);
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
   const id = active?.id;
@@ -86,8 +139,30 @@ export function Relationships({
       if (kind) rows.push({ kind, item: { ...i, project: local, id: key } });
     }
   }
-  if (!rows.length && !failed) return null;
-  return (
+  // A Task is not a REST issue. Keep the current selection, filters and
+  // scroll positions mounted under its read-only reader.
+  const tasks = rows.flatMap(({ item }) =>
+    item?.task && item.project === local
+      ? [{ ...item.task, workflow: item.workflow }]
+      : [],
+  );
+  const resolve = referenceResolver(project, saved, active, samples, tasks);
+  const task = tasks.find((t) => t.id === trail.at(-1));
+  const previous = tasks.find((t) => t.id === trail.at(-2)) ?? issue;
+  function follow(target: Destination) {
+    if (
+      target.project === local &&
+      "issue" in target &&
+      tasks.some((t) => t.id === target.issue)
+    ) {
+      if (task?.id !== target.issue)
+        setTrail((old) => [...old.slice(-29), target.issue]);
+      return;
+    }
+    setTrail([]);
+    followIssue(target);
+  }
+  const relations = (rows.length > 0 || failed) && (
     <div className="relationships">
       {(Object.keys(headings) as Relation["kind"][]).map((kind) => {
         const group = rows.filter((r) => r.kind === kind);
@@ -146,5 +221,20 @@ export function Relationships({
         </button>
       )}
     </div>
+  );
+  return (
+    <IssueLinks.Provider value={{ resolve, follow }}>
+      <Reader {...reader} issue={issue} relations={relations} />
+      {task && (
+        <TaskPreview
+          task={task}
+          back={{
+            label: `#${previous.number}`,
+            go: () => setTrail((old) => old.slice(0, -1)),
+          }}
+          dismiss={() => setTrail([])}
+        />
+      )}
+    </IssueLinks.Provider>
   );
 }

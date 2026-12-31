@@ -66,6 +66,7 @@ export function Reader({
   back,
   relations,
   scrollRef,
+  task = false,
 }: {
   issue: Issue;
   children?: ReactNode;
@@ -76,6 +77,7 @@ export function Reader({
   back?: { label: string; go: () => void };
   relations?: ReactNode;
   scrollRef?: Ref<HTMLDivElement>;
+  task?: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState("");
@@ -108,7 +110,10 @@ export function Reader({
           </button>
         )}
         <IssueStatus item={i} />
-        <span className="truncate">{i.identifier ?? `Issue #${i.number}`}</span>
+        <span className="truncate">
+          {i.identifier ?? `${task ? "Task" : "Issue"} #${i.number}`}
+        </span>
+        {task && <span className="ml-auto">Read-only</span>}
         {edit && (
           <button title="Edit issue" aria-label="Edit issue" onClick={edit}>
             <Pencil />
@@ -161,7 +166,7 @@ export function Reader({
                 <Milestone />
                 {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
               </button>
-            ) : (
+            ) : task ? null : (
               <>
                 <Milestone />
                 {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
@@ -201,7 +206,11 @@ export function Reader({
           </div>
           {error && <p role="alert">{error}</p>}
           {relations}
-          <RichText body={i.body} />
+          {task && !i.body.trim() ? (
+            <p className="muted mt-4">No description.</p>
+          ) : (
+            <RichText body={i.body} />
+          )}
           {children}
         </div>
       </div>

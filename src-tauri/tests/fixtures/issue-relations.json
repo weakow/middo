@@ -19,7 +19,34 @@
                   "parent": { "id": "gid://gitlab/WorkItem/909" },
                   "children": {
                     "nodes": [
-                      { "id": "gid://gitlab/WorkItem/911" },
+                      {
+                        "id": "gid://gitlab/WorkItem/911",
+                        "iid": "47",
+                        "workItemType": { "name": "Task" },
+                        "webUrl": "https://git.test/base/team/maps/-/work_items/47?iid_path=true",
+                        "title": "Restore the map",
+                        "state": "OPEN",
+                        "author": { "username": "alex" },
+                        "createdAt": "2026-05-01T12:00:00Z",
+                        "updatedAt": "2026-05-02T12:00:00Z",
+                        "widgets": [
+                          {
+                            "description": "**Restore** the last map. See #48."
+                          },
+                          { "assignees": { "nodes": [{ "username": "sam" }] } },
+                          {
+                            "labels": {
+                              "nodes": [
+                                {
+                                  "id": "gid://gitlab/ProjectLabel/19",
+                                  "title": "In progress",
+                                  "color": "#ffcd34"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
                       { "id": "gid://gitlab/WorkItem/912" }
                     ],
                     "pageInfo": { "hasNextPage": true, "endCursor": "page-two" }

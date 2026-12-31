@@ -25,6 +25,23 @@ struct Summary {
     title: String,
     closed: bool,
     workflow: Workflow,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task: Option<Box<Issue>>,
+}
+
+impl Summary {
+    fn new(project: i64, i: &Issue) -> Self {
+        Self {
+            project,
+            id: i.id,
+            number: i.number,
+            identifier: i.identifier.clone(),
+            title: i.title.clone(),
+            closed: i.closed,
+            workflow: i.workflow(),
+            task: None,
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -88,10 +105,10 @@ async fn cached(pool: &SqlitePool, source: &Target) -> sqlx::Result<Option<Vec<R
         "SELECT i.project, json_replace(i.payload,'$.body','')
          FROM projects p JOIN issues i ON i.project=p.id
          WHERE p.position IS NOT NULL AND p.host=(SELECT host FROM projects WHERE id=?)
-           AND i.remote_id IN (SELECT json_extract(value,'$.target') FROM json_each(?))",
+           AND i.remote_id IN (SELECT value FROM json_each(?))",
     )
     .bind(source.project)
-    .bind(Json(&links))
+    .bind(Json(links.iter().map(|l| l.target).collect::<Vec<_>>()))
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -107,18 +124,21 @@ async fn cached(pool: &SqlitePool, source: &Target) -> sqlx::Result<Option<Vec<R
             .into_iter()
             .map(|link| Row {
                 kind: link.kind,
-                item: index
-                    .get(&link.target)
-                    .and_then(Option::as_ref)
-                    .map(|(project, i)| Summary {
-                        project: *project,
-                        id: i.id,
-                        number: i.number,
-                        identifier: i.identifier.clone(),
-                        title: i.title.clone(),
-                        closed: i.closed,
-                        workflow: i.workflow(),
-                    }),
+                item: match index.get(&link.target) {
+                    Some(Some((project, issue))) => Some(Summary::new(*project, issue)),
+                    // A real project issue always wins over a hierarchy-only task.
+                    None if link.kind == RelationKind::Child => link
+                        .task
+                        .filter(|task| {
+                            task.id == link.target && task.parent_id == Some(source.issue)
+                        })
+                        .map(|task| {
+                            let mut summary = Summary::new(source.project, &task);
+                            summary.task = Some(task);
+                            summary
+                        }),
+                    _ => None,
+                },
             })
             .collect(),
     ))
@@ -205,10 +225,7 @@ fn cached_links_use_exact_host_membership_and_reject_stale_replacements() {
             &target,
             0,
             "b",
-            &[Relation {
-                kind: RelationKind::Child,
-                target: 911.into(),
-            }],
+            &[Relation::new(RelationKind::Child, 911.into())],
         )
         .await
         .unwrap();
@@ -220,10 +237,48 @@ fn cached_links_use_exact_host_membership_and_reject_stale_replacements() {
         let rows = cached(&db, &target).await.unwrap().unwrap();
         assert_eq!(rows[0].item.as_ref().unwrap().project, b);
         assert!(!serde_json::to_string(&rows).unwrap().contains("private"));
-        crate::projects::change(&db, b, crate::projects::Change::Remove)
+        // An upgraded ID-only row can resolve to a task without importing it
+        // into the project's issue list or its personal reading history.
+        let mut task = sample(912).issues.remove(0);
+        task.parent_id = Some(target.issue);
+        task.number = 47;
+        task.body = "Task details".into();
+        let mut relation = Relation::new(RelationKind::Child, task.id);
+        store(&db, &target, 0, "b", std::slice::from_ref(&relation))
             .await
             .unwrap();
         assert!(cached(&db, &target).await.unwrap().unwrap()[0]
+            .item
+            .is_none());
+        relation.task = Some(Box::new(task));
+        store(
+            &db,
+            &target,
+            0,
+            "b",
+            &[relation, Relation::new(RelationKind::Related, 911.into())],
+        )
+        .await
+        .unwrap();
+        db.close().await;
+        let db = open(&path).await.unwrap();
+        let rows = cached(&db, &target).await.unwrap().unwrap();
+        let preview = rows[0].item.as_ref().unwrap();
+        assert_eq!((preview.number, preview.project), (47, a));
+        assert_eq!(preview.task.as_ref().unwrap().body, "Task details");
+        assert_eq!(
+            crate::storage::cached(&db, a).await.unwrap().issues.len(),
+            1
+        );
+        save(&db, a, "team/a", &sample(912), 3, false, 0)
+            .await
+            .unwrap();
+        let rows = cached(&db, &target).await.unwrap().unwrap();
+        assert!(rows[0].item.as_ref().unwrap().task.is_none());
+        crate::projects::change(&db, b, crate::projects::Change::Remove)
+            .await
+            .unwrap();
+        assert!(cached(&db, &target).await.unwrap().unwrap()[1]
             .item
             .is_none());
         crate::projects::change(&db, a, crate::projects::Change::Remove)

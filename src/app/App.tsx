@@ -1,6 +1,6 @@
 import { ProjectSettings } from "../components/ProjectSettings";
 import { ProviderConnection } from "../components/ProviderConnection";
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Group,
   Panel,
@@ -42,9 +42,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useReading } from "./useReading";
 import { useProjects } from "./useProjects";
 import { Choice } from "../components/Menu";
-import { Reader } from "../components/Reader";
-import { IssueLinks, referenceResolver } from "../components/IssueLinks";
-import { Relationships } from "../components/Relationships";
+import { RelatedReader } from "../components/Relationships";
 import { workflowOf } from "../components/IssueStatus";
 import { Activity } from "../components/Activity";
 import { IssueEditor } from "../components/IssueEditor";
@@ -319,10 +317,6 @@ function Workspace({
   const reader = useRef<HTMLDivElement>(null);
   const returning = useRef<ReadingPlace["view"] | undefined>(undefined);
   const [activityFor, restoreActivity] = useState<RemoteId>();
-  const resolve = useMemo(
-    () => referenceResolver(project, model.saved, model.active, model.samples),
-    [project, model.saved, model.active, model.samples],
-  );
   const term = query.trim().toLowerCase();
   const exactNumber = /^#(\d+)$/.exec(term)?.[1];
   const exactIdentifier =
@@ -865,52 +859,44 @@ function Workspace({
       <Separator />
       <Panel id="reader" minSize="360px">
         {selected ? (
-          <IssueLinks.Provider value={{ resolve, follow }}>
-            <Reader
-              key={selected.id ?? selected.number}
-              issue={selected}
-              scrollRef={reader}
-              back={
-                model.previous
-                  ? { label: model.previous.label, go: model.back }
-                  : undefined
-              }
-              relations={
-                <Relationships
-                  issue={selected}
-                  project={project}
-                  active={model.active}
-                  saved={model.saved}
-                  connected={connected && !model.busy}
-                  follow={follow}
-                />
-              }
-              edit={canWrite ? () => setEditing(selected) : undefined}
-              reading={reading}
-              review={
-                model.showSamples || selected.review_revision
-                  ? {
-                      current: model.isReviewed(selected),
-                      mark: () => model.review(selected),
-                    }
-                  : undefined
-              }
-              move={canMove ? () => setChoice({ issue: selected }) : undefined}
-            >
-              {!isPlane && (
-                <Activity
-                  key={activityFor}
-                  issue={selected}
-                  repo={project.repo}
-                  project={model.active}
-                  connected={connected}
-                  initiallyOpen={
-                    activityFor === (selected.id ?? selected.number)
+          <RelatedReader
+            key={selected.id ?? selected.number}
+            issue={selected}
+            scrollRef={reader}
+            back={
+              model.previous
+                ? { label: model.previous.label, go: model.back }
+                : undefined
+            }
+            project={project}
+            active={model.active}
+            saved={model.saved}
+            samples={model.samples}
+            connected={connected && !model.busy}
+            follow={follow}
+            edit={canWrite ? () => setEditing(selected) : undefined}
+            reading={reading}
+            review={
+              model.showSamples || selected.review_revision
+                ? {
+                    current: model.isReviewed(selected),
+                    mark: () => model.review(selected),
                   }
-                />
-              )}
-            </Reader>
-          </IssueLinks.Provider>
+                : undefined
+            }
+            move={canMove ? () => setChoice({ issue: selected }) : undefined}
+          >
+            {!isPlane && (
+              <Activity
+                key={activityFor}
+                issue={selected}
+                repo={project.repo}
+                project={model.active}
+                connected={connected}
+                initiallyOpen={activityFor === (selected.id ?? selected.number)}
+              />
+            )}
+          </RelatedReader>
         ) : (
           <div className="blank">
             {model.previous && (

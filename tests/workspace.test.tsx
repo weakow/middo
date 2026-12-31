@@ -738,6 +738,91 @@ it("loads offline related issues by stable ID and confines URL links to saved pr
   expect(load.mock.calls.every(([, refresh]) => !refresh)).toBe(true);
 });
 
+it("opens five offline GitLab tasks missing from the project issue list without losing the parent", async () => {
+  mockDesktop("local");
+  const user = userEvent.setup();
+  const host = "https://git.test/base";
+  const parent = {
+    ...projects[0].issues[0],
+    id: 910,
+    number: 45,
+    title: "Plan the route",
+    body: `[first step](${host}/team/maps/-/work_items/47?iid_path=true)`,
+    revision: "displayed",
+    unread: false,
+    milestone_id: null,
+    milestone: undefined,
+  };
+  vi.spyOn(workspace, "list").mockResolvedValue([
+    { id: 1, host, name: "team/maps", remote_id: 817, unread: 0, refreshed: 1 },
+  ]);
+  vi.spyOn(workspace, "cached").mockResolvedValue({
+    issues: [parent],
+    milestones: [],
+  });
+  vi.spyOn(workspace, "sync").mockResolvedValue("disconnected");
+  vi.spyOn(workspace, "inbox").mockResolvedValue([]);
+  const mark = vi.spyOn(workspace, "setRead");
+  const lookup = vi.mocked(workspace.relations).mockResolvedValue(
+    [47, 48, 49, 50, 51].map((number) => {
+      const item = {
+        id: 1000 + number,
+        number,
+        title: `Step ${number}`,
+        closed: number === 51,
+      };
+      return {
+        kind: "child",
+        item: {
+          ...item,
+          project: 1,
+          task: {
+            ...item,
+            parent_id: 910,
+            author: "alex",
+            updated: parent.updated,
+            labels: [{ name: "maps" }],
+            assignees: ["sam"],
+            body: "**Restore** with #48. See #45. ![image](https://invalid.test/image)",
+          },
+        },
+      };
+    }),
+  );
+  render(<App />);
+  await screen.findByText("1/5 closed");
+  await user.keyboard("/#45");
+  expect(screen.getAllByRole("link", { name: /#\d+ Step/ })).toHaveLength(5);
+  expect(screen.queryByText(/not in this workspace/)).toBeNull();
+  const first = screen.getByRole("link", { name: /#47 Step/ });
+  first.focus();
+  await user.keyboard("{Enter}");
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Task #47" }),
+  );
+  expect(dialog.getByRole("heading", { name: "Step 47" })).toBeTruthy();
+  expect(dialog.getByText("Restore").tagName).toBe("STRONG");
+  expect(dialog.getByText("@sam")).toBeTruthy();
+  expect(dialog.queryByRole("img")).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Edit issue" })).toBeNull();
+  await user.click(dialog.getByRole("link", { name: "#48" }));
+  expect(screen.getByRole("dialog", { name: "Task #48" })).toBeTruthy();
+  await user.keyboard("{Meta>}[BracketLeft]{/Meta}");
+  expect(screen.getByRole("dialog", { name: "Task #47" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByDisplayValue("#45")).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: "first step" }));
+  await user.click(screen.getByRole("button", { name: "Back to #45" }));
+  expect(screen.getByRole("heading", { name: parent.title })).toBeTruthy();
+  expect(mark).not.toHaveBeenCalled();
+  expect(
+    lookup.mock.calls.every(
+      ([target, refresh]) => target.issue === 910 && !refresh,
+    ),
+  ).toBe(true);
+});
+
 it("keeps cached children on refresh failure and lets a complete refresh remove stale hints", async () => {
   mockDesktop();
   const user = userEvent.setup();

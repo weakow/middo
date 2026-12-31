@@ -467,6 +467,19 @@ h1 {
   border-bottom: 1px solid var(--line);
   padding: 10px 0;
 }
+.taskPreview {
+  margin: auto;
+  width: min(760px, 90vw);
+  height: min(740px, 85vh);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.taskPreview .meta:empty {
+  display: none;
+}
 .relationships details {
   max-height: 236px;
   overflow: auto;
@@ -634,7 +647,8 @@ pre code {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.connection::backdrop {
+.connection::backdrop,
+.taskPreview::backdrop {
   background: light-dark(#22232655, #0009);
 }
 .connection header,

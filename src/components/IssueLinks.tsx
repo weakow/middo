@@ -3,6 +3,7 @@ import type { ExtraProps } from "react-markdown";
 import {
   providerOf,
   type Destination,
+  type Issue,
   type Project,
   type Saved,
 } from "../lib/projects";
@@ -21,11 +22,15 @@ export function referenceResolver(
   saved: Saved[],
   active?: Saved,
   samples: Project[] = [],
+  tasks: Issue[] = [],
 ) {
   const current = active?.id ?? project.repo;
   const local = new Map(
     project.issues.map((i) => [i.number, i.id ?? i.number]),
   );
+  for (const task of tasks) {
+    if (task.id && !local.has(task.number)) local.set(task.number, task.id);
+  }
   const identifiers = new Map(
     project.issues
       .filter((i) => i.identifier)
@@ -61,13 +66,14 @@ export function referenceResolver(
       );
       return repo && target(repo.id, qualified[2]);
     }
+    const url = ref.replace(/(\/-\/work_items\/\d+)\?iid_path=true$/, "$1");
     if (
       !/^https?:\/\//i.test(ref) ||
-      /[\\@?%\s]/.test(ref) ||
+      /[\\@?%\s]/.test(url) ||
       /\/\.{1,2}\//.test(ref)
     )
       return;
-    const path = ref.split("#", 1)[0].replace(/\/$/, "");
+    const path = url.split("#", 1)[0].replace(/\/$/, "");
     for (const r of repos) {
       const provider = providerOf(r.host);
       if (provider === "Plane") {

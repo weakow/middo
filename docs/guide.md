@@ -128,6 +128,8 @@ Descriptions and comments recognize references such as `#243`, `owner/repo#91`, 
 
 Relationship data depends on your access and provider version. GitHub supplies sub-issues and dependencies. GitLab supplies issue links and, where supported, work item hierarchy. Plane supplies parents and work item relations. Open the issue while connected to load its relationships. Previously loaded relationships remain available offline. If an item is missing from the cache, add and sync its project. Middo shows a missing count instead of guessing a title or closed state.
 
+Some GitLab sites omit **Tasks** from the project issue list. Open the parent while connected once to cache its same-project tasks. Select a task under **Sub-issues** to read its description, labels and assignees in a read-only window. Follow a sibling task reference, use the back arrow to retrace your steps or press **Esc** to return to the parent. These previews do not add issues to the list, unread counts or Review Inbox.
+
 ## Review Inbox
 
 Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title, stage or review reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.

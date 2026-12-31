@@ -68,7 +68,9 @@ Remote moves, edits, creation and activity require a GitHub or GitLab connection
 
 ## Issue relationships
 
-`issue_relations` reads migration 0008's per-issue ID list first. After a short dwell, connected readers request a refresh through the shared network semaphore. Rust checks the displayed revision and project membership, then verifies the generation, revision and update timestamp again before replacing the list. A failed lookup leaves the previous list and the project snapshot intact. SQLite resolves summaries without descriptions against current memberships on the same host.
+`issue_relations` reads migration 0008's per-issue relationship list first. After a short dwell, connected readers request a refresh through the shared network semaphore. Rust checks the displayed revision and project membership, then verifies the generation, revision and update timestamp again before replacing the list. A failed lookup leaves the previous list and the project snapshot intact. SQLite resolves ordinary issue summaries without descriptions against current memberships on the same host.
+
+GitLab Tasks may be absent from REST issue lists. The hierarchy query requests task fields alongside child IDs and falls back to IDs on older schemas. Rust validates the exact site, project path and IID, discards the optional `?iid_path=true` suffix and stores same-project task details in the parent's relationship JSON. Older ID-only rows still decode. If the target has no ordinary issue row, the webview opens a read-only task dialog with sanitized Markdown over the existing parent reader.
 
 GitHub issue summaries select fixed parent, sub-issue and dependency routes. Same-repository parent numbers resolve against the merged snapshot. GitLab uses REST issue links and a read-only GraphQL query for the hierarchy widget, checking project and work item IDs on each page. Plane parent UUIDs come from the project snapshot; other relations use the work item endpoint. Provider credentials never follow URLs found in content or relationship metadata.
 
