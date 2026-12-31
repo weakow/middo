@@ -1,0 +1,41 @@
+{
+  "github": {
+    "html_url": "https://github.com/example/maps/issues/7",
+    "parent_issue_url": "https://api.github.com/repos/example/maps/issues/3",
+    "sub_issues_summary": { "total": 2, "completed": 1 },
+    "issue_dependencies_summary": { "total_blocking": 3, "blocked_by": 0 }
+  },
+  "gitlab": {
+    "data": {
+      "project": {
+        "id": "gid://gitlab/Project/817",
+        "workItems": {
+          "nodes": [
+            {
+              "id": "gid://gitlab/WorkItem/910",
+              "widgets": [
+                {},
+                {
+                  "parent": { "id": "gid://gitlab/WorkItem/909" },
+                  "children": {
+                    "nodes": [
+                      { "id": "gid://gitlab/WorkItem/911" },
+                      { "id": "gid://gitlab/WorkItem/912" }
+                    ],
+                    "pageInfo": { "hasNextPage": true, "endCursor": "page-two" }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "link": { "id": 913, "iid": 7, "link_type": "is_blocked_by" },
+  "plane": {
+    "blocking": ["20000000-0000-4000-a000-000000000002"],
+    "relates_to": ["20000000-0000-4000-a000-000000000003"],
+    "blocked_by": []
+  }
+}

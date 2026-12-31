@@ -59,12 +59,42 @@ pub struct Issue {
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plane_group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<RemoteId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_links: Option<GitHubLinks>,
     pub milestone_id: Option<RemoteId>,
     pub labels: Vec<Label>,
     pub assignees: Vec<String>,
     pub created: String,
     pub updated: String,
     pub url: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct GitHubLinks {
+    pub parent: bool,
+    pub local_parent_number: Option<i64>,
+    pub children: bool,
+    pub blocking: bool,
+    pub blocked_by: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelationKind {
+    Parent,
+    Child,
+    Related,
+    Blocks,
+    BlockedBy,
+    Duplicate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Relation {
+    pub kind: RelationKind,
+    pub target: RemoteId,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -12,6 +12,7 @@ import {
   type Saved,
 } from "../lib/projects";
 import { RichText } from "./Reader";
+import { SystemNote } from "./IssueLinks";
 
 function Composer({
   destination,
@@ -96,14 +97,16 @@ export function Activity({
   issue,
   repo,
   connected,
+  initiallyOpen = false,
 }: {
   project?: Saved;
   issue: Issue;
   repo: string;
   connected: boolean;
+  initiallyOpen?: boolean;
 }) {
   const client = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, compose] = useState<{ issue: Issue; initial: string }>();
@@ -111,7 +114,7 @@ export function Activity({
   const key = ["activity", project?.id ?? repo, issue.id ?? issue.number];
   const cache = useQuery({
     queryKey: key,
-    enabled: false,
+    enabled: initiallyOpen && !!project,
     networkMode: "always",
     retry: false,
     gcTime: project ? 0 : Infinity,
@@ -224,7 +227,7 @@ export function Activity({
                 )}
               </div>
               {item.system ? (
-                <p className="muted">{item.body}</p>
+                <SystemNote text={item.body} />
               ) : (
                 <RichText body={item.body} />
               )}

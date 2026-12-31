@@ -173,7 +173,9 @@ it("recomputes sample workflow hints on edits without changing local review", as
   };
   await edit("状态::进行中");
   expect(
-    within(screen.getByRole("article")).getByText("In Progress"),
+    within(document.querySelector<HTMLElement>("article .bar")!).getByText(
+      "In Progress",
+    ),
   ).toBeTruthy();
   await edit("status:in-review");
   expect(within(screen.getByRole("article")).getByText("Open")).toBeTruthy();
@@ -586,6 +588,7 @@ it("jumps across disconnected projects with the same issue number and reviews on
 function mockDesktop(
   profile: "sample" | "liveDev" | "local" | "release" = "release",
 ) {
+  vi.spyOn(workspace, "relations").mockResolvedValue([]);
   vi.spyOn(desktop, "available").mockReturnValue(true);
   return vi.spyOn(desktop, "info").mockResolvedValue({
     version: "0.1.0",
@@ -593,6 +596,210 @@ function mockDesktop(
     profile,
   });
 }
+
+it("opens a closed sub-issue from a filtered parent and returns by keyboard", async () => {
+  const user = userEvent.setup();
+  const relations = vi.spyOn(workspace, "relations");
+  render(<App />);
+  const filter = screen.getByLabelText("Filter issues");
+  filter.focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitemradio", { name: "Open" }));
+  await user.keyboard("/#248");
+  expect(screen.getByText("1/2 closed")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /#246 .*In Progress/ })).toBeTruthy();
+  const child = screen.getByRole("link", { name: /#239 .*Completed/ });
+  child.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("heading", {
+    name: "Cache recent documents locally",
+  });
+  expect(
+    screen.getByRole("link", { name: /#248 .*Resume uploads/ }),
+  ).toBeTruthy();
+  expect(document.activeElement?.getAttribute("data-number")).toBe("239");
+  await user.keyboard("{Meta>}[BracketLeft]{/Meta}");
+  await screen.findByRole("heading", { name: /Resume uploads/ });
+  expect(screen.getByDisplayValue("#248")).toBeTruthy();
+  expect(filter.textContent).toBe("Open");
+  expect(document.activeElement?.getAttribute("data-number")).toBe("248");
+  expect(relations).not.toHaveBeenCalled();
+});
+
+it("follows sanitized references within and across sample projects and restores the conversation", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("link", { name: "#243" }));
+  await screen.findByRole("heading", { name: /Draft disappears/ });
+  await user.click(screen.getByRole("button", { name: "Back to #248" }));
+  await user.click(screen.getByRole("link", { name: "alert routing" }));
+  await screen.findByRole("heading", { name: "Group alerts by service" });
+  await user.click(screen.getByRole("button", { name: "Back to #248" }));
+  await user.click(screen.getByText("Comments and activity"));
+  await user.click(screen.getByText("Add comment"));
+  await user.type(
+    screen.getByLabelText("Comment"),
+    "See #227 or northstar/beacon#91. Ignore `#243` and other/project#246.",
+  );
+  await user.click(screen.getByText("Post comment"));
+  const comment = within(
+    document.querySelector<HTMLElement>(".entry:last-of-type")!,
+  );
+  expect(comment.getAllByRole("link")).toHaveLength(2);
+  await user.click(comment.getByRole("link", { name: "#227" }));
+  await screen.findByRole("heading", { name: /Expire shared links/ });
+  await user.click(screen.getByRole("button", { name: "Back to #248" }));
+  expect(
+    screen.getByRole("link", { name: "northstar/beacon#91" }),
+  ).toBeTruthy();
+});
+
+it("loads offline related issues by stable ID and confines URL links to saved projects", async () => {
+  mockDesktop();
+  const user = userEvent.setup();
+  const host = "https://git.test/base";
+  vi.spyOn(workspace, "list").mockResolvedValue(
+    [1, 2].map((id) => ({
+      host,
+      id,
+      name: `org/team/repo${id}`,
+      remote_id: 100 + id,
+      unread: 0,
+      refreshed: 1,
+    })),
+  );
+  vi.spyOn(workspace, "sync").mockResolvedValue("disconnected");
+  vi.spyOn(workspace, "inbox").mockResolvedValue([]);
+  vi.spyOn(workspace, "cached").mockImplementation(async (id) => ({
+    issues: [
+      {
+        ...projects[0].issues[0],
+        id: id + 10,
+        number: 7,
+        title: `Source ${id}`,
+        body: "[valid](https://git.test/base/org/team/repo2/-/issues/7#note_3) [wrong](https://git.test/org/team/repo2/-/issues/7) [#7](javascript:alert) [secret](https://git.test/base/org/team/repo2/-/issues/7?token=secret) `#7` #77",
+        revision: `r${id}`,
+        unread: false,
+        milestone_id: null,
+        milestone: undefined,
+      },
+    ],
+    milestones: [],
+  }));
+  const load = vi
+    .mocked(workspace.relations)
+    .mockImplementation(async (target) =>
+      target.project === 1
+        ? [
+            {
+              kind: "blocked_by",
+              item: {
+                project: 2,
+                id: 12,
+                number: 7,
+                title: "Source 2",
+                closed: false,
+              },
+            },
+            { kind: "child", item: null },
+          ]
+        : [],
+    );
+  vi.spyOn(workspace, "cachedActivity").mockResolvedValue([
+    {
+      key: "note:1",
+      created: "2026-05-01",
+      author: "Sam",
+      body: "mentioned in org/team/repo2#7 <b>system</b>",
+      system: true,
+    },
+  ]);
+  render(<App />);
+  const linked = await screen.findByRole("link", {
+    name: /repo2.*#7.*Source 2/,
+  });
+  expect(screen.getByText("Blocked by")).toBeTruthy();
+  expect(screen.getByText(/1 not in this workspace/)).toBeTruthy();
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+  await user.click(linked);
+  await screen.findByRole("heading", { name: "Source 2" });
+  await user.click(screen.getByRole("button", { name: "Back to #7" }));
+  await screen.findByRole("heading", { name: "Source 1" });
+  await user.click(screen.getByRole("link", { name: "valid" }));
+  await screen.findByRole("heading", { name: "Source 2" });
+  await user.click(screen.getByRole("button", { name: "Back to #7" }));
+  await user.click(await screen.findByText("Comments and activity"));
+  const note = await screen.findByRole("link", { name: "org/team/repo2#7" });
+  expect(screen.getByText(/<b>system<\/b>/)).toBeTruthy();
+  await user.click(note);
+  await screen.findByRole("heading", { name: "Source 2" });
+  await user.click(screen.getByRole("button", { name: "Back to #7" }));
+  await screen.findByRole("link", { name: "org/team/repo2#7" });
+  expect(load.mock.calls.every(([, refresh]) => !refresh)).toBe(true);
+});
+
+it("keeps cached children on refresh failure and lets a complete refresh remove stale hints", async () => {
+  mockDesktop();
+  const user = userEvent.setup();
+  const parent = {
+    ...projects[0].issues[0],
+    id: 501,
+    revision: "original",
+    unread: false,
+    milestone_id: null,
+    milestone: undefined,
+    body: "",
+  };
+  const child = {
+    ...parent,
+    id: 502,
+    parent_id: 501,
+    number: 9,
+    title: "Previous child",
+  };
+  vi.spyOn(workspace, "list").mockResolvedValue([
+    {
+      id: 1,
+      host: "github.com",
+      remote_id: 10,
+      name: "org/maps",
+      unread: 0,
+      refreshed: 1,
+    },
+  ]);
+  vi.spyOn(workspace, "cached").mockResolvedValue({
+    issues: [parent, child],
+    milestones: [],
+  });
+  vi.spyOn(workspace, "sync").mockResolvedValue("synced");
+  vi.spyOn(workspace, "inbox").mockResolvedValue([]);
+  let online = false;
+  const load = vi
+    .mocked(workspace.relations)
+    .mockImplementation(async (_, refresh) => {
+      if (!refresh) return [{ kind: "child", item: { ...child, project: 1 } }];
+      if (!online) throw "Network unavailable";
+      return [];
+    });
+  render(<App />);
+  const retry = await screen.findByRole(
+    "button",
+    { name: /Showing cached links/ },
+    { timeout: 3000 },
+  );
+  expect(load).toHaveBeenCalledWith(
+    { project: 1, issue: 501, revision: "original" },
+    true,
+  );
+  expect(screen.getAllByRole("link", { name: /Previous child/ })).toHaveLength(
+    1,
+  );
+  online = true;
+  await user.click(retry);
+  await waitFor(() => expect(screen.queryByText("Sub-issues")).toBeNull(), {
+    timeout: 3000,
+  });
+});
 
 it("orders each milestone by open state, latest update and descending issue number", async () => {
   mockDesktop();
@@ -1651,6 +1858,7 @@ it("reads cached Plane work items by identifier and binds read actions to their 
   const host = "plane:https://app.plane.so/trails";
   const remote = "10000000-0000-4000-a000-000000000001";
   const item = "20000000-0000-4000-a000-000000000001";
+  const child = "20000000-0000-4000-a000-000000000002";
   const group = "50000000-0000-4000-a000-000000000001";
   const base = {
     ...projects[0].issues[0],
@@ -1658,7 +1866,7 @@ it("reads cached Plane work items by identifier and binds read actions to their 
     id: item,
     identifier: "MAP-42",
     title: "Download a route",
-    body: "**View offline**",
+    body: `**View offline** MAP-420 [linked item](https://app.plane.so/trails/projects/${remote}/work-items/${child}/)`,
     revision: "read:v1:current",
     closed: false,
     reason: "In progress",
@@ -1684,7 +1892,9 @@ it("reads cached Plane work items by identifier and binds read actions to their 
       {
         ...base,
         number: 420,
-        id: "20000000-0000-4000-a000-000000000002",
+        id: child,
+        parent_id: item,
+        body: "",
         identifier: "MAP-420",
         title: "Old paths",
         closed: true,
@@ -1698,6 +1908,15 @@ it("reads cached Plane work items by identifier and binds read actions to their 
   await screen.findByText("Plane disconnected · Cached data");
   await screen.findByRole("heading", { name: base.title });
   expect(screen.getAllByText("In progress")).toHaveLength(2);
+  expect(screen.getByRole("link", { name: /MAP-420 Old paths/ })).toBeTruthy();
+  for (const name of ["MAP-420", "linked item"]) {
+    await user.click(screen.getByRole("link", { name }));
+    await screen.findByRole("heading", { name: "Old paths" });
+    expect(
+      screen.getByRole("link", { name: /MAP-42 Download a route/ }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back to MAP-42" }));
+  }
   screen.getByLabelText("Filter work items").focus();
   await user.keyboard("{Enter}");
   await user.click(
@@ -1715,7 +1934,7 @@ it("reads cached Plane work items by identifier and binds read actions to their 
   await user.keyboard("{ArrowDown}");
   expect(screen.getByRole("heading", { name: "Old paths" })).toBeTruthy();
   await user.keyboard("/map-42");
-  expect(screen.queryByText("Old paths")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Old paths/ })).toBeNull();
   expect(screen.getByRole("heading", { name: base.title })).toBeTruthy();
   await user.click(screen.getByText("Mark as unread"));
   await waitFor(() =>

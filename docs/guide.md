@@ -56,7 +56,7 @@ One GitLab site and account can stay connected alongside GitHub. Changing sites 
 
 Use a system-trusted HTTPS certificate. A Plane instance on this computer can also use HTTP with `localhost`, `127.0.0.1` or `[::1]`, including a custom port. For a separate machine on your network, use HTTPS. The server must expose the Plane v1 API at the entered address without redirects.
 
-Middo reads the project's work item list and groups items by milestone. If the project has no milestones or the edition lacks the milestone endpoint, Middo uses cycles when enabled. Items outside the active grouping appear under **Ungrouped**. Rich text is converted to Markdown. Links and images stay inert. Middo does not request separate archives, comments or attachments.
+Middo reads the project's work item list and groups items by milestone. If the project has no milestones or the edition lacks the milestone endpoint, Middo uses cycles when enabled. Items outside the active grouping appear under **Ungrouped**. Rich text is converted to Markdown. Work item references can open in Middo. External links and images stay inert. Middo does not request separate archives, comments or attachments.
 
 Plane access is read-only. Personal order, read status and [Review Inbox](#review-inbox) work offline. Create, edit, move and comment in Plane itself. Each refresh loads the complete project. If a refresh fails, the previous snapshot stays available.
 
@@ -88,7 +88,7 @@ All providers share one sidebar. Samples appear only when the workspace has no s
 
 Short names expand to paths when needed to distinguish projects. Hover for the full path. Use **…** beside a saved project to open Project settings. Save a local display name or clear it to use the repository name. Move up and Move down change the sidebar order. The selected issue stays open.
 
-**Remove project** requires confirmation. Middo drops the cached issues, activity, milestones, sync progress, display name and directory link. It keeps the project identity, read and review history and milestone expansion preferences so you can add it again. Removal leaves the remote project, local files and account connection untouched.
+**Remove project** requires confirmation. Middo drops the cached issues, relationships, activity, milestones, sync progress, display name and directory link. It keeps the project identity, read and review history and milestone expansion preferences so you can add it again. Removal leaves the remote project, local files and account connection untouched.
 
 ### Optional local checkout (GitHub only)
 
@@ -119,6 +119,14 @@ The icon and text beside an issue show the same stage as the reader and Review I
 Search by stage name or choose a stage in the filter menu. **Open** and **Closed** always include all stages in that state. A Plane stage with the same name has a separate option such as **Stage: Open**. The milestone count and percentage include all issues in the group, even during search or filtering. **2/5 closed** means two issues are closed, not necessarily completed.
 
 Stages work offline from the last successful sync. **In Review** describes the work, not your personal review. Marking something read or reviewed never changes its stage.
+
+### Sub-issues and related work
+
+Look above the description for **Parent issue**, **Sub-issues** and related work. Each row shows the issue number or identifier, title and stage. The child count includes closed issues even when the list is filtered. Select a row or focus it and press **Enter** to open it. Collapse a group by selecting its heading.
+
+Descriptions and comments recognize references such as `#243`, `owner/repo#91`, `group/team/project#7` and canonical issue links to saved projects. Plane also recognizes local identifiers such as `MAP-42`. Use the back arrow, **Cmd+[** or **Ctrl+[** to return to the previous issue, search and filter. Following a reference never opens a browser or changes the provider.
+
+Relationship data depends on your access and provider version. GitHub supplies sub-issues and dependencies. GitLab supplies issue links and, where supported, work item hierarchy. Plane supplies parents and work item relations. Open the issue while connected to load its relationships. Previously loaded relationships remain available offline. If an item is missing from the cache, add and sync its project. Middo shows a missing count instead of guessing a title or closed state.
 
 ## Review Inbox
 

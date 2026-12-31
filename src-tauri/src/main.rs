@@ -4,6 +4,7 @@ mod domain;
 mod platform;
 mod projects;
 mod providers;
+mod relations;
 mod review;
 mod storage;
 mod sync;
@@ -133,6 +134,7 @@ fn main() {
                 sync::save_milestone,
                 sync::cached_activity,
                 sync::refresh_activity,
+                relations::issue_relations,
                 sync::post_comment,
                 sync::sync_project,
                 connection::retry_credentials,

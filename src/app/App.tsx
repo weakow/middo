@@ -1,6 +1,6 @@
 import { ProjectSettings } from "../components/ProjectSettings";
 import { ProviderConnection } from "../components/ProviderConnection";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import {
   Group,
   Panel,
@@ -35,12 +35,16 @@ import {
   type Project,
   type Issue,
   type Saved,
+  type Destination,
+  type ReadingPlace,
 } from "../lib/projects";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useReading } from "./useReading";
 import { useProjects } from "./useProjects";
 import { Choice } from "../components/Menu";
 import { Reader } from "../components/Reader";
+import { IssueLinks, referenceResolver } from "../components/IssueLinks";
+import { Relationships } from "../components/Relationships";
 import { workflowOf } from "../components/IssueStatus";
 import { Activity } from "../components/Activity";
 import { IssueEditor } from "../components/IssueEditor";
@@ -312,6 +316,13 @@ function Workspace({
       : prefs;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const reader = useRef<HTMLDivElement>(null);
+  const returning = useRef<ReadingPlace["view"] | undefined>(undefined);
+  const [activityFor, restoreActivity] = useState<RemoteId>();
+  const resolve = useMemo(
+    () => referenceResolver(project, model.saved, model.active, model.samples),
+    [project, model.saved, model.active, model.samples],
+  );
   const term = query.trim().toLowerCase();
   const exactNumber = /^#(\d+)$/.exec(term)?.[1];
   const exactIdentifier =
@@ -390,6 +401,31 @@ function Workspace({
       pick(selected.id ?? selected.number);
   }, [selected, selection]);
   const reading = useReading(model.active?.id, selected);
+  function follow(target: Destination) {
+    if (!selected) return;
+    const source = model.active?.id ?? project.repo;
+    const issue = selected.id ?? selected.number;
+    if (
+      source === target.project &&
+      "issue" in target &&
+      target.issue === issue
+    )
+      return;
+    model.follow(target, {
+      project: source,
+      issue,
+      label: selected.identifier ?? `#${selected.number}`,
+      view: {
+        query,
+        filter,
+        scroll: reader.current?.scrollTop ?? 0,
+        list: list.current?.scrollTop ?? 0,
+        activity: !!reader.current?.querySelector(
+          '.activity button[aria-expanded="true"]',
+        ),
+      },
+    });
+  }
   useEffect(() => {
     const target = model.jump;
     if (
@@ -399,24 +435,30 @@ function Workspace({
     )
       return;
     model.finishJump();
-    const issue = project.issues.find(
-      (i) => (i.id ?? i.number) === target.issue,
+    const issue = project.issues.find((i) =>
+      "issue" in target
+        ? (i.id ?? i.number) === target.issue
+        : i.number === target.number,
     );
     if (!issue) {
       setOrderError("This issue is no longer cached. Refresh the project.");
       return;
     }
     setOrderError("");
-    search("");
-    filterBy("All");
-    prefs.fold(
+    const view = "view" in target ? target.view : undefined;
+    returning.current = view;
+    restoreActivity(view?.activity ? (issue.id ?? issue.number) : undefined);
+    search(view?.query ?? "");
+    filterBy(view?.filter ?? "All");
+    const group =
       project.repo +
-        "/" +
-        (model.active
-          ? (issue.milestone_id ?? "none")
-          : (issue.milestone ?? "none")),
-      false,
-    );
+      "/" +
+      (model.active
+        ? (issue.milestone_id ?? "none")
+        : (issue.milestone ?? "none"));
+    if (view && (view.query || view.filter !== "All")) {
+      setFiltered((old) => ({ ...old, [group]: false }));
+    } else prefs.fold(group, false);
     pick(issue.id ?? issue.number);
     setFocusNumber(issue.number);
     reading.open(issue);
@@ -472,9 +514,15 @@ function Workspace({
     const row = list.current?.querySelector<HTMLButtonElement>(
       `[data-number="${focusNumber}"]`,
     );
+    const view = returning.current;
+    returning.current = undefined;
+    if (view && row) {
+      if (list.current) list.current.scrollTop = view.list;
+      if (reader.current) reader.current.scrollTop = view.scroll;
+    }
     // Editing a workflow label can remove the edited issue from the filter.
     (row ?? filterButton.current)?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "nearest" });
+    if (!view) row?.scrollIntoView({ block: "nearest" });
     setFocusNumber(undefined);
   }, [focusNumber]);
   function openIssue(i: Issue) {
@@ -496,6 +544,16 @@ function Workspace({
     function key(e: KeyboardEvent) {
       if (dragging || document.querySelector("[role=menu],dialog[open]"))
         return;
+      if (
+        model.previous &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key === "[" &&
+        e.target !== input.current
+      ) {
+        e.preventDefault();
+        model.back();
+        return;
+      }
       if (
         mode === "Manual" &&
         e.altKey &&
@@ -807,32 +865,59 @@ function Workspace({
       <Separator />
       <Panel id="reader" minSize="360px">
         {selected ? (
-          <Reader
-            key={selected.id ?? selected.number}
-            issue={selected}
-            edit={canWrite ? () => setEditing(selected) : undefined}
-            reading={reading}
-            review={
-              model.showSamples || selected.review_revision
-                ? {
-                    current: model.isReviewed(selected),
-                    mark: () => model.review(selected),
+          <IssueLinks.Provider value={{ resolve, follow }}>
+            <Reader
+              key={selected.id ?? selected.number}
+              issue={selected}
+              scrollRef={reader}
+              back={
+                model.previous
+                  ? { label: model.previous.label, go: model.back }
+                  : undefined
+              }
+              relations={
+                <Relationships
+                  issue={selected}
+                  project={project}
+                  active={model.active}
+                  saved={model.saved}
+                  connected={connected && !model.busy}
+                  follow={follow}
+                />
+              }
+              edit={canWrite ? () => setEditing(selected) : undefined}
+              reading={reading}
+              review={
+                model.showSamples || selected.review_revision
+                  ? {
+                      current: model.isReviewed(selected),
+                      mark: () => model.review(selected),
+                    }
+                  : undefined
+              }
+              move={canMove ? () => setChoice({ issue: selected }) : undefined}
+            >
+              {!isPlane && (
+                <Activity
+                  key={activityFor}
+                  issue={selected}
+                  repo={project.repo}
+                  project={model.active}
+                  connected={connected}
+                  initiallyOpen={
+                    activityFor === (selected.id ?? selected.number)
                   }
-                : undefined
-            }
-            move={canMove ? () => setChoice({ issue: selected }) : undefined}
-          >
-            {!isPlane && (
-              <Activity
-                issue={selected}
-                repo={project.repo}
-                project={model.active}
-                connected={connected}
-              />
-            )}
-          </Reader>
+                />
+              )}
+            </Reader>
+          </IssueLinks.Provider>
         ) : (
           <div className="blank">
+            {model.previous && (
+              <button onClick={model.back}>
+                Back to {model.previous.label}
+              </button>
+            )}
             <Milestone />
             {count
               ? isPlane

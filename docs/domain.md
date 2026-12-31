@@ -12,6 +12,12 @@ Rust normalizes provider issues and milestones. SQLite separates project members
 - Cache remote issues by stable identity. Retain display number, title, body, execution state and reason, milestone, labels, assignees, author, timestamps and URL. Exclude pull requests. Labels retain provider identity, name and color. Milestones carry identity, title, description, state, due date and completion counts. No Milestone represents a missing association.
 - Device SyncState tracks progress, freshness, baseline completion and incremental cursors. Clearing cache must preserve projects and personal ReadState and ReviewState.
 
+## Issue relationships
+
+A relationship belongs to one source project and stable issue ID. It records a kind (`parent`, `child`, `blocks`, `blocked_by`, `related` or `duplicate`) and a target ID on the same provider site or Plane workspace. Resolve targets against active project snapshots, never by matching a bare issue number across repositories. Exclude self-references and duplicate edges. An ambiguous or uncached target contributes to the group size but has no navigable summary. Only show a closed fraction if every child resolves.
+
+The project snapshot may contain a parent ID. A separate lookup distinguishes unknown relationships from a verified empty list. Neither hierarchy metadata nor relationship changes enter read or review revisions. Removing the source issue or its project clears the lookup. Removing a target project makes its issues unavailable to other projects.
+
 ## Issue activity
 
 An activity snapshot belongs to one project and stable issue ID. Each entry has a kind, provider key, timestamp, author and text. System entries are not reply targets. Comments and events are independent of content revisions and review. Keep the previous complete conversation on partial fetches. Removing an issue or project clears its cached activity.

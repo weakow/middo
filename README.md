@@ -29,12 +29,15 @@ Select **Atlas**, press `/` and type `#248`. You should see “Resume uploads af
 | Action                            | Keyboard                             |
 | --------------------------------- | ------------------------------------ |
 | Select the previous or next issue | `↑` / `↓`                            |
+| Go back after following an issue  | `Cmd+[` or `Ctrl+[`                  |
 | Choose a different milestone      | `M`                                  |
 | Focus search                      | `/`, `Cmd+F` or `Ctrl+F`             |
 | Clear search                      | `Esc`                                |
 | Resize a pane                     | `Tab` to its divider, then `←` / `→` |
 
 Search matches titles, bodies, labels and workflow stages. A standalone issue number such as `#248` selects an exact match.
+
+In **Atlas #248**, expand **Sub-issues** to see which of the two children is closed. Select **#239**, then use the back arrow to return. Follow **#243** or the **alert routing** link in the description to try [issue navigation](docs/guide.md#sub-issues-and-related-work) within Atlas or across projects.
 
 In **Atlas**, choose **In Review** from **Filter issues** to see #243. The same stage appears in the list, reader and Review Inbox. **Open** includes work in progress and in review. Milestone counts show how many issues are closed, even when a filter hides some of them. See [workflow stages](docs/guide.md#workflow-stages) for how Middo reads provider states and labels.
 

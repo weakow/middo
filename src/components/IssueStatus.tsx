@@ -6,7 +6,7 @@ import {
   Clock3,
   Eye,
 } from "lucide-react";
-import type { InboxRow, Issue, Workflow } from "../lib/projects";
+import type { Issue, Workflow } from "../lib/projects";
 
 const icons = {
   open: CircleDot,
@@ -17,7 +17,7 @@ const icons = {
   closed: CircleMinus,
 };
 
-type Item = Issue | InboxRow;
+type Item = Pick<Issue, "closed" | "workflow" | "identifier" | "reason">;
 
 export function workflowOf(item: Item): Workflow {
   if (item.workflow) return item.workflow;

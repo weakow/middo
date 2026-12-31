@@ -118,7 +118,7 @@ pub async fn discover(token: &str) -> Result<Discovery, &'static str> {
     Err("Discovery exceeded 10,000 repositories. Limit the token to selected repositories.")
 }
 
-use crate::domain::{Issue, Label, Milestone, Snapshot};
+use crate::domain::{GitHubLinks, Issue, Label, Milestone, Snapshot};
 
 pub async fn repository(token: &str, id: i64) -> Result<String, &'static str> {
     let repo = get(&client()?, token, &format!("repositories/{id}"))
@@ -168,6 +168,39 @@ struct Release {
 }
 
 const INVALID: &str = "Incomplete GitHub response. Previous data retained.";
+pub(super) fn links(raw: &serde_json::Value) -> GitHubLinks {
+    let deps = &raw["issue_dependencies_summary"];
+    let issue_path = |s: &str| {
+        let path = s
+            .strip_prefix("https://api.github.com/repos/")
+            .or_else(|| s.strip_prefix("https://github.com/"))?;
+        let (repo, number) = path.rsplit_once("/issues/")?;
+        Some((repo.to_ascii_lowercase(), number.parse::<i64>().ok()?))
+    };
+    let local_parent_number = raw["parent_issue_url"]
+        .as_str()
+        .and_then(issue_path)
+        .zip(raw["html_url"].as_str().and_then(issue_path))
+        .and_then(|((parent, n), (repo, current))| {
+            (parent == repo && n > 0 && n != current).then_some(n)
+        });
+    GitHubLinks {
+        parent: raw["parent_issue_url"].is_string(),
+        local_parent_number,
+        children: raw["sub_issues_summary"]["total"].as_u64() != Some(0),
+        blocking: deps["total_blocking"]
+            .as_u64()
+            .or(deps["blocking"].as_u64())
+            .unwrap_or(0)
+            > 0,
+        blocked_by: deps["total_blocked_by"]
+            .as_u64()
+            .or(deps["blocked_by"].as_u64())
+            .unwrap_or(0)
+            > 0,
+    }
+}
+
 fn normalize(
     issues: Vec<serde_json::Value>,
     releases: Vec<Release>,
@@ -181,6 +214,7 @@ fn normalize(
         if raw.get("pull_request").is_some() {
             continue;
         }
+        let github_links = Some(links(&raw));
         let t: Ticket = serde_json::from_value(raw).map_err(|_| INVALID)?;
         if !ids.insert(t.id) || !matches!(t.state.as_str(), "open" | "closed") {
             return Err(INVALID);
@@ -195,6 +229,8 @@ fn normalize(
             closed: t.state == "closed",
             reason: t.state_reason,
             plane_group: None,
+            parent_id: None,
+            github_links,
             milestone_id: t.milestone.map(|m| m.id.into()),
             labels: t.labels,
             assignees: t.assignees.into_iter().map(|u| u.login).collect(),
@@ -350,6 +386,34 @@ mod cache_tests {
             .unwrap();
         sqlx::migrate!().run(&db).await.unwrap();
         db
+    }
+    #[test]
+    fn resolves_local_parents_across_deltas_without_changing_read_history() {
+        tauri::async_runtime::block_on(async {
+            let db = memory().await;
+            let name = "sample-dev/tools";
+            let id = add(&db, "github.com", 817, name).await.unwrap();
+            let mut child = fixture();
+            let revision = child.issues[0].read_revision();
+            child.issues[0].github_links = Some(links(&serde_json::json!({
+                "parent_issue_url":"https://api.github.com/repos/sample-dev/tools/issues/3",
+                "html_url":child.issues[0].url
+            })));
+            save(&db, id, name, &child, 1, true, 0).await.unwrap();
+            assert!(cached(&db, id).await.unwrap().issues[0]
+                .issue
+                .parent_id
+                .is_none());
+            let mut parent = fixture();
+            parent.issues[0].id = 912.into();
+            parent.issues[0].number = 3;
+            save(&db, id, name, &parent, 2, false, 0).await.unwrap();
+            let rows = cached(&db, id).await.unwrap().issues;
+            let row = rows.iter().find(|r| r.issue.number == 7).unwrap();
+            assert_eq!(row.issue.parent_id, Some(912.into()));
+            assert_eq!(row.revision, revision);
+            assert!(!row.unread);
+        });
     }
     #[test]
     fn failed_initial_sync_does_not_establish_a_baseline() {

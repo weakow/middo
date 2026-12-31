@@ -299,7 +299,8 @@ pub(super) async fn pages<
 ) -> Result<Vec<T>, &'static str> {
     let mut rows = Vec::new();
     for page in 1..=1000 {
-        let response = request(format!("{path}&per_page=100&page={page}")).await?;
+        let separator = if path.contains('?') { '&' } else { '?' };
+        let response = request(format!("{path}{separator}per_page=100&page={page}")).await?;
         let headers = response.headers();
         let next = more(headers, page)?;
         let missing_pagination = !headers.contains_key(LINK)
@@ -423,6 +424,8 @@ fn normalize(
             closed: t.state == "closed",
             reason: None,
             plane_group: None,
+            parent_id: None,
+            github_links: None,
             milestone_id: t.milestone.map(|m| m.id.into()),
             labels: t
                 .labels

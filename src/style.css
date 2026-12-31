@@ -463,6 +463,60 @@ h1 {
   overflow-wrap: anywhere;
   margin-top: 22px;
 }
+.relationships {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.relationships details {
+  max-height: 236px;
+  overflow: auto;
+}
+.relationships summary {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+}
+.relationships summary span {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 450;
+}
+.relationships summary::after {
+  content: "›";
+  color: var(--sub);
+  margin-left: auto;
+}
+.relationships details[open] summary::after {
+  transform: rotate(90deg);
+}
+.relatedIssue {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.relatedIssue .muted {
+  max-width: 34%;
+}
+.relatedIssue .issueStatus {
+  flex-shrink: 0;
+}
+article button.issueReference {
+  display: inline;
+  padding: 0;
+  border-radius: 2px;
+  font: inherit;
+  color: light-dark(#005bbd, #86bdff);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 .markdown :is(h1, h2, h3, h4) {
   margin: 1.4em 0 0.5em;
   color: var(--ink);

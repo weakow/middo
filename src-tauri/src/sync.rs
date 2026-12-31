@@ -18,7 +18,7 @@ pub struct Workspace {
     db: OnceCell<SqlitePool>,
     locks: Mutex<HashMap<i64, std::sync::Arc<Mutex<()>>>>,
 }
-static NETWORK: Semaphore = Semaphore::const_new(2);
+pub(crate) static NETWORK: Semaphore = Semaphore::const_new(2);
 
 impl Access {
     async fn repository(&self, remote: RemoteId) -> Result<String, &'static str> {

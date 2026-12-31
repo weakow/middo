@@ -36,10 +36,12 @@ Project settings support local display names, persistent ordering and confirmed 
 
 **Workflow stages.** The list, reader and Review Inbox show provider states, closure reasons and unambiguous workflow labels. Stage search and filters leave milestone closed counts and personal reviews independent. Synthetic tests cover all three providers and older offline snapshots. A packaged macOS sample check covered light and dark appearances, narrow panes and keyboard navigation from the inbox. No live provider writes were used.
 
+**Issue relationships.** The reader shows parent and child issues, closed counts and provider relationships. Descriptions, comments and system notes can link to saved issues. Synthetic tests cover provider normalization, stale updates, offline links and navigation. A packaged macOS sample check covered opening a closed child, inline and cross-project links, and returning by button and keyboard. Live provider hierarchy and dependency lookups remain unverified.
+
 **macOS sample validation.** Packaged desktop sessions covered keyboard reordering, editing and creating issues, creating a milestone without losing issue selection, quoting a comment and returning to it, and opening and reviewing a result in another project. The inbox count changed independently of the unread count. No provider writes were used for these checks.
 
 **Local upgrade validation.** The rebuilt Mac workspace reopened with two saved projects, cached issues, no sample projects and the new controls visible. The frontend suite passed 61 tests. Rust passed 40 tests in both default and local-workspace configurations, with the optional OS keyring round trip skipped. This checks local behavior, not live write permissions or provider acceptance.
 
 **Phase 2 remaining.** Copy issue context as Markdown.
 
-**Later.** Consider starred project discovery, sidebar groups and pinning, more authentication methods, threaded discussions, related issues, pull and merge requests, diffs, mobile and optional personal data sync.
+**Later.** Consider starred project discovery, sidebar groups and pinning, more authentication methods, threaded discussions, pull and merge requests, diffs, mobile and optional personal data sync.

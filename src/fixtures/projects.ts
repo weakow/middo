@@ -69,10 +69,12 @@ function ticket(
   milestone?: string,
   closed: boolean | "completed" | "not_planned" = false,
   unread = false,
+  parent_id?: number,
 ): Issue {
   const labels = Array.isArray(label) ? label : [label];
   return {
     number,
+    parent_id,
     title,
     labels: labels.map((name) => ({ name })),
     body,
@@ -111,6 +113,8 @@ export const projects: Project[] = [
         "Enhancement",
         18,
         `When a connection drops halfway through a large upload, the desktop client starts over from the first byte. On slower connections this can cost several minutes and sometimes creates a duplicate attachment.
+
+See also #243 and [alert routing](https://github.com/northstar/beacon/issues/91).
 
 ## Expected behavior
 
@@ -152,6 +156,7 @@ await client.append(session.id, file.slice(offset))
         sync,
         false,
         true,
+        248,
       ),
       ticket(
         243,
@@ -171,6 +176,8 @@ await client.append(session.id, file.slice(offset))
         "Keep the last 20 documents available offline. Clear cached files on sign-out.",
         sync,
         "completed",
+        false,
+        248,
       ),
       ticket(
         237,
