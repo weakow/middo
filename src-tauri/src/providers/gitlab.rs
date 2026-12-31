@@ -2,7 +2,7 @@ use super::{client, Account, Discovery, Repository};
 use crate::domain::{Issue, Label, Milestone, Snapshot};
 use reqwest::{
     header::{HeaderMap, HeaderValue, LINK},
-    Client, Response, StatusCode, Url,
+    Client, Response, StatusCode,
 };
 use serde::Deserialize;
 use std::{
@@ -21,26 +21,8 @@ pub struct Site(String);
 
 impl Site {
     pub fn parse(raw: &str) -> Result<Self, &'static str> {
-        let raw = raw.trim();
-        let (scheme, rest) = raw.split_once("://").ok_or(INVALID_SITE)?;
-        if !scheme.eq_ignore_ascii_case("https")
-            || raw.len() > 1024
-            || rest.starts_with('/')
-            || rest.contains(['@', '\\', '?', '#', '%'])
-            || rest.chars().any(|c| c.is_whitespace() || c.is_control())
-            || rest.split('/').any(|part| matches!(part, "." | ".."))
-        {
-            return Err(INVALID_SITE);
-        }
-        let url = Url::parse(raw).map_err(|_| INVALID_SITE)?;
-        if url.scheme() != "https"
-            || !url.has_host()
-            || url.port() == Some(0)
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.path().trim_end_matches('/').ends_with("/api/v4")
-            || url.path().contains('%')
-        {
+        let url = super::site_url(raw, false).ok_or(INVALID_SITE)?;
+        if url.path().trim_end_matches('/').ends_with("/api/v4") {
             return Err(INVALID_SITE);
         }
         Ok(Self(url.as_str().trim_end_matches('/').to_owned()))
@@ -58,14 +40,14 @@ impl Site {
 #[derive(Deserialize)]
 struct TokenInfo {
     active: bool,
-    user_id: u64,
+    user_id: i64,
     #[serde(default)]
     scopes: Vec<String>,
 }
 
 #[derive(Deserialize)]
 struct User {
-    id: u64,
+    id: i64,
     username: String,
 }
 
@@ -79,7 +61,7 @@ enum Visibility {
 
 #[derive(Deserialize)]
 struct Project {
-    id: u64,
+    id: i64,
     path_with_namespace: String,
     name_with_namespace: String,
     visibility: Visibility,
@@ -91,14 +73,14 @@ impl TryFrom<Project> for Repository {
     type Error = &'static str;
 
     fn try_from(p: Project) -> Result<Self, Self::Error> {
-        if p.id == 0
+        if p.id <= 0
             || p.path_with_namespace.trim().is_empty()
             || p.name_with_namespace.trim().is_empty()
         {
             return Err(INVALID);
         }
         Ok(Self {
-            id: p.id,
+            id: p.id.into(),
             full_name: p.path_with_namespace,
             display_name: Some(p.name_with_namespace),
             private: !matches!(p.visibility, Visibility::Public),
@@ -199,7 +181,10 @@ pub async fn discover(site: &Site, token: &str) -> Result<Discovery, &'static st
 
 pub async fn account_id(site: &Site, token: &str) -> Result<u64, &'static str> {
     let client = client()?;
-    Ok(account(site, |url| get(&client, token, url)).await?.id)
+    Ok(account(site, |url| get(&client, token, url))
+        .await?
+        .id
+        .git_id()? as u64)
 }
 
 async fn account<F: Future<Output = Result<Response, &'static str>>>(
@@ -223,11 +208,11 @@ async fn account<F: Future<Output = Result<Response, &'static str>>>(
         .json::<User>()
         .await
         .map_err(|_| INVALID)?;
-    if user.id == 0 || info.user_id != user.id || user.username.trim().is_empty() {
+    if user.id <= 0 || info.user_id != user.id || user.username.trim().is_empty() {
         return Err(INVALID);
     }
     Ok(Account {
-        id: user.id,
+        id: user.id.into(),
         login: user.username,
     })
 }
@@ -266,7 +251,7 @@ pub async fn repository(site: &Site, token: &str, remote: i64) -> Result<String,
         .json::<Project>()
         .await
         .map_err(|_| INVALID)?;
-    if remote <= 0 || project.id != remote as u64 {
+    if remote <= 0 || project.id != remote {
         return Err("GitLab project identity changed. Refresh the project list.");
     }
     Ok(Repository::try_from(project)?.full_name)
@@ -376,7 +361,7 @@ async fn changes_with<F: Future<Output = Result<Response, &'static str>>>(
         )
         .await?;
         for label in rows {
-            if label.id <= 0 || label.name.is_empty() {
+            if !matches!(label.id, super::RemoteId::Number(n) if n > 0) || label.name.is_empty() {
                 return Err(INVALID);
             }
             labels.insert(label.name.clone(), label);
@@ -402,7 +387,7 @@ fn normalize(
             return Err(INVALID);
         }
         milestones.push(Milestone {
-            id: m.id,
+            id: m.id.into(),
             inherited: m.group_id.is_some() || m.project_id != Some(remote),
             name: m.title,
             closed: m.state == "closed",
@@ -429,14 +414,15 @@ fn normalize(
             return Err(INVALID);
         }
         issues.push(Issue {
-            id: t.id,
+            id: t.id.into(),
+            identifier: None,
             number: t.iid,
             title: t.title,
             body: t.description.unwrap_or_default(),
             author: t.author.map_or_else(|| "ghost".into(), |u| u.username),
             closed: t.state == "closed",
             reason: None,
-            milestone_id: t.milestone.map(|m| m.id),
+            milestone_id: t.milestone.map(|m| m.id.into()),
             labels: t
                 .labels
                 .iter()
@@ -522,10 +508,10 @@ mod tests {
             assert!(paths[1].starts_with("projects/817/milestones?include_ancestors=true"));
             assert!(paths[2].starts_with("projects/817/labels?include_ancestor_groups=true"));
             let first = &data.issues[0];
-            assert_eq!((first.id, first.number), (910, 7));
+            assert_eq!((first.id, first.number), (910.into(), 7));
             assert_eq!(first.milestone_id, Some(data.milestones[0].id));
             assert!(data.milestones[0].inherited);
-            assert_eq!(first.labels[0].id, 19);
+            assert_eq!(first.labels[0].id, 19.into());
             assert_eq!(first.assignees, ["max"]);
             assert_eq!(first.author, "sam");
             assert!(data.issues[1].closed);

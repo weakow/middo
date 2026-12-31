@@ -82,14 +82,14 @@ async fn account(client: &Client, token: &str) -> Result<Account, &'static str> 
         .json::<Account>()
         .await
         .map_err(|_| "Cannot read the GitHub account.")?;
-    if account.id == 0 || account.login.trim().is_empty() {
+    if account.id.git_id().is_err() || account.login.trim().is_empty() {
         return Err("Cannot read the GitHub account.");
     }
     Ok(account)
 }
 
 pub async fn account_id(token: &str) -> Result<u64, &'static str> {
-    Ok(account(&client()?, token).await?.id)
+    Ok(account(&client()?, token).await?.id.git_id()? as u64)
 }
 
 pub async fn discover(token: &str) -> Result<Discovery, &'static str> {
@@ -126,7 +126,7 @@ pub async fn repository(token: &str, id: i64) -> Result<String, &'static str> {
         .json::<Repository>()
         .await
         .map_err(|_| "Invalid repository metadata.")?;
-    if id <= 0 || repo.id != id as u64 {
+    if id <= 0 || repo.id != id.into() {
         return Err("Repository identity changed. Refresh discovery.");
     }
     Ok(repo.full_name)
@@ -186,14 +186,15 @@ fn normalize(
             return Err(INVALID);
         }
         data.issues.push(Issue {
-            id: t.id,
+            id: t.id.into(),
+            identifier: None,
             number: t.number,
             title: t.title,
             body: t.body.unwrap_or_default(),
             author: t.user.map_or_else(|| "ghost".into(), |u| u.login),
             closed: t.state == "closed",
             reason: t.state_reason,
-            milestone_id: t.milestone.map(|m| m.id),
+            milestone_id: t.milestone.map(|m| m.id.into()),
             labels: t.labels,
             assignees: t.assignees.into_iter().map(|u| u.login).collect(),
             created: t.created_at,
@@ -207,7 +208,7 @@ fn normalize(
             return Err(INVALID);
         }
         data.milestones.push(Milestone {
-            id: m.id,
+            id: m.id.into(),
             inherited: false,
             name: m.title,
             closed: m.state == "closed",
@@ -289,12 +290,7 @@ mod tests {
             serde_json::from_str(include_str!("../../tests/fixtures/account.json")).unwrap();
         let repositories: Vec<Repository> =
             serde_json::from_str(include_str!("../../tests/fixtures/repos.json")).unwrap();
-        let out = serde_json::to_value(Discovery {
-            site: None,
-            account,
-            repositories,
-        })
-        .unwrap();
+        let out = serde_json::to_value(Discovery::new(account, repositories)).unwrap();
         assert_eq!(out["account"]["login"], "sample-dev");
         assert!(out["account"].get("email").is_none());
         assert_eq!(out["repositories"][0]["id"], 817);
@@ -465,7 +461,7 @@ mod cache_tests {
             db.close().await;
             let db = open(&path).await.unwrap();
             let mut delta = fixture();
-            delta.issues[0].id = 920;
+            delta.issues[0].id = 920.into();
             delta.issues[0].number = 9;
             save(&db, id, "sample-dev/renamed", &delta, 110, false, 0)
                 .await

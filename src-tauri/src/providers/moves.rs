@@ -30,16 +30,16 @@ pub(super) fn matches_issue(
     value: &Value,
     issue: &Issue,
     project: Option<i64>,
-    target: Option<i64>,
+    target: Option<crate::domain::RemoteId>,
 ) -> bool {
     let identity = match project {
         Some(id) => value["project_id"] == id && value["iid"] == issue.number,
         None => value.get("pull_request").is_none() && value["number"] == issue.number,
     };
     identity
-        && value["id"] == issue.id
+        && value["id"].as_i64().map(Into::into) == Some(issue.id)
         && match target {
-            Some(id) => value["milestone"]["id"] == id,
+            Some(id) => value["milestone"]["id"].as_i64().map(Into::into) == Some(id),
             None => value.get("milestone").is_some_and(Value::is_null),
         }
 }
@@ -96,7 +96,7 @@ fn check_result(
         GITHUB_ACCESS
     };
     match status {
-        StatusCode::OK if matches_issue(value, issue, project, target) => Ok(()),
+        StatusCode::OK if matches_issue(value, issue, project, target.map(Into::into)) => Ok(()),
         // GitHub may silently ignore the milestone field on a successful request.
         StatusCode::OK if matches_issue(value, issue, project, issue.milestone_id) => Err(denied),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(denied),
@@ -120,6 +120,7 @@ pub async fn assign(
 ) -> Result<(), &'static str> {
     let client = client()?;
     let (current, request, project) = match access {
+        Access::Plane(..) => return Err(super::plane::READ_ONLY),
         Access::Github(token) => {
             // Resolve the repository-local milestone number against the current catalog.
             let number = if let Some(id) = target {

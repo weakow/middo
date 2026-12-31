@@ -4,6 +4,7 @@ import { Plug, Plus, X } from "lucide-react";
 import { ProjectPicker } from "./ProjectPicker";
 import {
   providerOf,
+  providers,
   type AddFailure,
   type Provider,
   type Saved,
@@ -15,11 +16,18 @@ import {
   github,
   gitlab,
   isCredentialError,
-  isGitlabDiscoveryError,
+  isSiteDiscoveryError,
+  connections,
+  discoveryHost,
+  plane,
   type Discovery,
 } from "../lib/native";
 
-const DEFAULT_SITE = "https://gitlab.com";
+const defaultSites = {
+  GitHub: "",
+  GitLab: "https://gitlab.com",
+  Plane: "https://app.plane.so",
+};
 
 type Props = {
   provider?: Provider;
@@ -36,10 +44,12 @@ export function ProviderConnection(props: Props) {
   const [provider, setProvider] = useState<Provider>(
     props.provider ?? "GitHub",
   );
+  const isPlane = provider === "Plane";
   const isGitlab = provider === "GitLab";
-  const api = isGitlab ? gitlab : github;
-  const item = isGitlab ? "project" : "repository";
-  const collection = isGitlab ? "projects" : "repositories";
+  const hasSite = provider !== "GitHub";
+  const api = connections[provider];
+  const item = hasSite ? "project" : "repository";
+  const collection = hasSite ? "projects" : "repositories";
   const [selected, select] = useState<Selection[]>([]);
   const [addError, setAddError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -71,7 +81,8 @@ export function ProviderConnection(props: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const password = useRef<HTMLInputElement>(null);
-  const [site, setSite] = useState(DEFAULT_SITE);
+  const [site, setSite] = useState("");
+  const [slug, setSlug] = useState("");
   const session = useRef(0);
   const [data, setData] = useState<Discovery | null>(null);
   const [busy, setBusy] = useState("");
@@ -86,7 +97,9 @@ export function ProviderConnection(props: Props) {
         .filter((p) => providerOf(p.host) === "GitLab")
         .map((p) => p.host),
     );
-    return sessionOnly && sites.size === 1 ? [...sites][0] : DEFAULT_SITE;
+    return sessionOnly && sites.size === 1
+      ? [...sites][0]
+      : defaultSites.GitLab;
   }
   async function run(
     label: string,
@@ -102,10 +115,12 @@ export function ProviderConnection(props: Props) {
       const result = await action();
       if (current !== session.current) return;
       setData(result);
-      if (target === "GitLab") {
-        setSite(result?.site ?? previousSite());
-      }
-      const host = target === "GitLab" ? result?.site : "github.com";
+      setSite(
+        result?.site ??
+          (target === "GitLab" ? previousSite() : defaultSites[target]),
+      );
+      setSlug(result?.workspace ?? "");
+      const host = result && discoveryHost(result);
       select((old) =>
         old.filter(
           (p) =>
@@ -122,8 +137,9 @@ export function ProviderConnection(props: Props) {
         if (sessionOnly && target === "GitLab") setSite(previousSite());
         setCredentialError(true);
         setError(e.credentials);
-      } else if (target === "GitLab" && isGitlabDiscoveryError(e)) {
+      } else if (isSiteDiscoveryError(e)) {
         setSite(e.site);
+        setSlug(e.workspace ?? "");
         setError(e.message);
       } else {
         setError(
@@ -138,7 +154,7 @@ export function ProviderConnection(props: Props) {
     if (password.current) password.current.value = "";
     void run(`Checking ${provider} and loading ${collection}…`, async () => {
       const result = await action();
-      connectionChanged(provider, isGitlab ? result.site! : "github.com");
+      connectionChanged(provider, discoveryHost(result));
       return result;
     });
   }
@@ -147,10 +163,11 @@ export function ProviderConnection(props: Props) {
     setData(null);
     edit(false);
     setAddError("");
-    const client = target === "GitLab" ? gitlab : github;
+    const client = connections[target];
     if (!desktop.available()) return;
     hasSaved(true);
     setSite("");
+    setSlug("");
     return run(
       `Checking ${target}…`,
       async () => {
@@ -187,7 +204,8 @@ export function ProviderConnection(props: Props) {
           onClose={() => {
             trigger.current?.focus();
             session.current++;
-            setSite(DEFAULT_SITE);
+            setSite("");
+            setSlug("");
             setAddError("");
             setBusy("");
             setData(null);
@@ -204,8 +222,8 @@ export function ProviderConnection(props: Props) {
             <h2 id={title}>
               {!props.provider
                 ? "Add project"
-                : isGitlab
-                  ? "GitLab connection"
+                : hasSite
+                  ? `${provider} connection`
                   : "GitHub.com"}
             </h2>
             <button
@@ -221,7 +239,7 @@ export function ProviderConnection(props: Props) {
           </header>
           {!props.provider && (
             <div className="pickerTabs" role="group" aria-label="Provider">
-              {(["GitHub", "GitLab"] as const).map((target) => (
+              {providers.map((target) => (
                 <button
                   key={target}
                   aria-pressed={target === provider}
@@ -244,15 +262,20 @@ export function ProviderConnection(props: Props) {
             <p role="status">{busy}</p>
           ) : saved || editing ? (
             <>
-              {isGitlab && !editing && !picking && site && (
-                <p className="wrap-anywhere">{site}</p>
+              {hasSite && !editing && !picking && site && (
+                <p className="wrap-anywhere">
+                  {site}
+                  {slug && `/${slug}`}
+                </p>
               )}
               {error && <p role="alert">{error}</p>}
               {confirm ? (
                 <>
                   <p>
                     {sessionOnly
-                      ? `Disconnect ${provider} and stop automatic reconnection? Your CLI login will not change.`
+                      ? isPlane
+                        ? "Disconnect Plane and discard the key for this session?"
+                        : `Disconnect ${provider} and stop automatic reconnection? Your CLI login will not change.`
                       : `Remove the saved token from this device? It will remain valid on ${provider} until you revoke it there.`}{" "}
                     Cached projects remain on this device.
                   </p>
@@ -286,16 +309,18 @@ export function ProviderConnection(props: Props) {
                       return;
                     }
                     connect(() =>
-                      isGitlab
-                        ? gitlab.connect(token, site.trim())
-                        : github.connect(token),
+                      isPlane
+                        ? plane.connect(token, site.trim(), slug.trim())
+                        : isGitlab
+                          ? gitlab.connect(token, site.trim())
+                          : github.connect(token),
                     );
                   }}
                 >
-                  {isGitlab && (
+                  {hasSite && (
                     <>
                       <label className="mt-4 block">
-                        GitLab site URL
+                        {provider} site URL
                         <input
                           type="url"
                           value={site}
@@ -304,7 +329,7 @@ export function ProviderConnection(props: Props) {
                           autoComplete="off"
                           autoCapitalize="none"
                           spellCheck={false}
-                          placeholder="https://gitlab.example.com"
+                          placeholder={defaultSites[provider]}
                           onChange={(e) => {
                             setSite(e.target.value);
                             if (password.current) password.current.value = "";
@@ -312,14 +337,51 @@ export function ProviderConnection(props: Props) {
                           }}
                         />
                       </label>
-                      <p>
-                        Use GitLab.com or your organization’s HTTPS address,
-                        including any installation path. Leave off /api/v4 and
-                        the project path.
-                      </p>
+                      {isPlane ? (
+                        <>
+                          <p>
+                            Keep the Plane Cloud address or enter your
+                            self-hosted HTTPS site, including any port and
+                            installation path. HTTP works on localhost. Leave
+                            off /api/v1.
+                          </p>
+                          <label>
+                            Workspace slug
+                            <input
+                              autoFocus={!slug}
+                              value={slug}
+                              required
+                              maxLength={255}
+                              autoComplete="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              placeholder="my-team"
+                              onChange={(e) => {
+                                setSlug(e.target.value);
+                                if (password.current)
+                                  password.current.value = "";
+                                setError("");
+                              }}
+                            />
+                          </label>
+                          <p>
+                            Copy the slug from your workspace URL. For
+                            app.plane.so/<strong>my-team</strong>/projects,
+                            enter <strong>my-team</strong>. Create an API key
+                            under Profile Settings → Personal Access Tokens on
+                            that site.
+                          </p>
+                        </>
+                      ) : (
+                        <p>
+                          Use GitLab.com or your organization’s HTTPS address,
+                          including any installation path. Leave off /api/v4 and
+                          the project path.
+                        </p>
+                      )}
                     </>
                   )}
-                  {sessionOnly && (
+                  {sessionOnly && !isPlane && (
                     <>
                       <p>
                         Use your {isGitlab ? "glab" : "gh"} login to reconnect
@@ -343,7 +405,14 @@ export function ProviderConnection(props: Props) {
                       </button>
                     </>
                   )}
-                  {isGitlab ? (
+                  {isPlane ? (
+                    sessionOnly && (
+                      <p>
+                        Middo Local keeps your Plane API key only until you
+                        quit.
+                      </p>
+                    )
+                  ) : isGitlab ? (
                     <p>
                       On that site, go to Edit profile → Access → Personal
                       access tokens. Choose <strong>read_api</strong> for
@@ -372,7 +441,7 @@ export function ProviderConnection(props: Props) {
                     <input
                       ref={password}
                       type="password"
-                      autoFocus
+                      autoFocus={!isPlane || !!slug}
                       autoComplete="off"
                       spellCheck={false}
                       required
@@ -405,7 +474,7 @@ export function ProviderConnection(props: Props) {
                       {sessionOnly
                         ? "Connect with token"
                         : saved
-                          ? isGitlab
+                          ? hasSite
                             ? "Save connection"
                             : "Replace token"
                           : "Connect"}
@@ -442,7 +511,7 @@ export function ProviderConnection(props: Props) {
                             edit(true);
                           }}
                         >
-                          {isGitlab || sessionOnly
+                          {hasSite || sessionOnly
                             ? "Edit connection"
                             : "Replace token"}
                         </button>

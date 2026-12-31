@@ -1,10 +1,10 @@
 use crate::{
     connection::{Access, Provider},
-    domain::{CachedProject, Entry, Issue, Milestone, Snapshot},
+    domain::{CachedProject, Entry, Issue, Milestone, RemoteId, Snapshot},
     providers::{
         activity, github, gitlab,
         issues::{Details, Repository},
-        milestones, moves,
+        milestones, moves, plane,
     },
     storage::{self, Project, DB},
 };
@@ -21,10 +21,18 @@ pub struct Workspace {
 static NETWORK: Semaphore = Semaphore::const_new(2);
 
 impl Access {
-    async fn repository(&self, remote: i64) -> Result<String, &'static str> {
-        match self {
-            Self::Github(token) => github::repository(token, remote).await,
-            Self::Gitlab(site, token) => gitlab::repository(site, token, remote).await,
+    async fn repository(&self, remote: RemoteId) -> Result<String, &'static str> {
+        match (self, remote) {
+            (Self::Github(token), RemoteId::Number(n)) if n > 0 => {
+                github::repository(token, n).await
+            }
+            (Self::Gitlab(site, token), RemoteId::Number(n)) if n > 0 => {
+                gitlab::repository(site, token, n).await
+            }
+            (Self::Plane(site, token), RemoteId::Uuid(id)) if !id.is_nil() => {
+                plane::repository(site, token, id).await
+            }
+            _ => Err("Invalid project. Refresh the project list."),
         }
     }
 
@@ -35,6 +43,7 @@ impl Access {
         cursor: Option<i64>,
     ) -> Result<Snapshot, &'static str> {
         match self {
+            Self::Plane(..) => Err(plane::READ_ONLY),
             Self::Github(token) => github::changes(token, name, cursor).await,
             Self::Gitlab(site, token) => gitlab::changes(site, token, remote, cursor).await,
         }
@@ -79,11 +88,8 @@ pub async fn add_project(
     app: tauri::AppHandle,
     state: State<'_, Workspace>,
     host: String,
-    remote: i64,
+    remote: RemoteId,
 ) -> Result<i64, &'static str> {
-    if remote <= 0 {
-        return Err("Invalid project. Refresh the project list.");
-    }
     let _permit = NETWORK
         .acquire()
         .await
@@ -105,9 +111,9 @@ pub async fn order_issues(
     app: tauri::AppHandle,
     state: State<'_, Workspace>,
     project: i64,
-    milestone: Option<i64>,
+    milestone: Option<RemoteId>,
     closed: bool,
-    ids: Vec<i64>,
+    ids: Vec<RemoteId>,
 ) -> Result<(), &'static str> {
     storage::order_issues(state.pool(&app).await?, project, milestone, closed, &ids).await
 }
@@ -155,13 +161,23 @@ pub async fn sync_project(
         Err(_) => return Ok(SyncResult::CredentialsUnavailable),
     };
     let started = time::OffsetDateTime::now_utc().unix_timestamp();
-    let full = manual
+    let full = matches!(access, Access::Plane(..))
+        || manual
         || p.cursor.is_none()
         || p.full_at
             .is_none_or(|t| started - t >= 86400 || t > started);
-    let name = access.repository(p.remote_id).await?;
     let cursor = if full { None } else { p.cursor };
-    let data = access.snapshot(p.remote_id, &name, cursor).await?;
+    let (name, data) = match (access, p.remote_id) {
+        (Access::Plane(site, token), RemoteId::Uuid(remote)) => {
+            plane::changes(site, token, remote).await?
+        }
+        (_, RemoteId::Number(remote)) => {
+            let name = access.repository(p.remote_id).await?;
+            let data = access.snapshot(remote, &name, cursor).await?;
+            (name, data)
+        }
+        _ => return Err("Invalid project. Refresh the project list."),
+    };
     storage::save(pool, id, &name, &data, started, full, p.generation)
         .await
         .map_err(|_| DB)?;
@@ -191,10 +207,12 @@ impl Move {
         let row = cache
             .issues
             .iter()
-            .find(|row| row.issue.id == self.issue && row.revision == self.revision)
+            .find(|row| row.issue.id == self.issue.into() && row.revision == self.revision)
             .ok_or("The issue changed. Refresh before moving it.")?;
         let target = match self.destination {
-            Destination::Milestone(id) if id > 0 && cache.milestones.iter().any(|m| m.id == id) => {
+            Destination::Milestone(id)
+                if id > 0 && cache.milestones.iter().any(|m| m.id == id.into()) =>
+            {
                 Some(id)
             }
             Destination::Milestone(_) => {
@@ -202,7 +220,7 @@ impl Move {
             }
             Destination::Unassigned => None,
         };
-        if target == row.issue.milestone_id {
+        if target.map(RemoteId::from) == row.issue.milestone_id {
             return Err("The issue is already in this milestone.");
         }
         Ok((&row.issue, target))
@@ -228,23 +246,24 @@ pub async fn move_issue(
         .project_access(pool, &p.host)
         .await?
         .ok_or("Reconnect this project before moving issues.")?;
+    let remote = p.remote_id.git_id()?;
     let cache = storage::cached(pool, id).await.map_err(|_| DB)?;
     let (issue, target) = action.validate(&cache)?;
     let name = access.repository(p.remote_id).await?;
-    moves::assign(access, p.remote_id, &name, issue, target).await?;
+    moves::assign(access, remote, &name, issue, target).await?;
 
     // The remote change has committed. Never replay it on refresh failure.
     const REFRESH: &str = "Move accepted remotely. Refresh to load the latest project data.";
     let started = time::OffsetDateTime::now_utc().unix_timestamp();
     let data = access
-        .snapshot(p.remote_id, &name, None)
+        .snapshot(remote, &name, None)
         .await
         .map_err(|_| REFRESH)?;
     if !data
         .issues
         .iter()
-        .any(|i| i.id == issue.id && i.milestone_id == target)
-        || target.is_some_and(|id| !data.milestones.iter().any(|m| m.id == id))
+        .any(|i| i.id == issue.id && i.milestone_id == target.map(RemoteId::from))
+        || target.is_some_and(|id| !data.milestones.iter().any(|m| m.id == id.into()))
     {
         return Err(REFRESH);
     }
@@ -288,7 +307,7 @@ impl Operation<'_> {
         self.cache
             .issues
             .iter()
-            .find(|i| i.issue.id == issue && i.revision == revision)
+            .find(|i| i.issue.id == issue.into() && i.revision == revision)
             .map(|i| &i.issue)
             .ok_or("The issue changed. Refresh before continuing.")
     }
@@ -315,9 +334,10 @@ async fn with_repository<T>(
         .project_access(pool, &p.host)
         .await?
         .ok_or("Reconnect this project before continuing.")?;
+    let remote = p.remote_id.git_id()?;
     let cache = storage::cached(pool, project).await.map_err(|_| DB)?;
     let name = access.repository(p.remote_id).await?;
-    let repo = Repository::new(access, p.remote_id, &name)?;
+    let repo = Repository::new(access, remote, &name)?;
     run(Operation {
         repo,
         pool,
@@ -347,7 +367,7 @@ pub async fn edit_issue(
         if !data
             .issues
             .iter()
-            .any(|i| i.id == issue && details.matches(i))
+            .any(|i| i.id == issue.into() && details.matches(i))
         {
             return Err("Some fields were not applied. Refresh and check write permissions.");
         }
@@ -360,7 +380,7 @@ pub async fn edit_issue(
 pub struct Created {
     id: i64,
     number: i64,
-    milestone_id: Option<i64>,
+    milestone_id: Option<RemoteId>,
     partial: bool,
 }
 
@@ -373,7 +393,9 @@ pub async fn create_issue(
     details: Details,
 ) -> Result<Created, &'static str> {
     with_repository(app, state, project, async move |op| {
-        if milestone.is_some_and(|id| id <= 0 || !op.cache.milestones.iter().any(|m| m.id == id)) {
+        if milestone
+            .is_some_and(|id| id <= 0 || !op.cache.milestones.iter().any(|m| m.id == id.into()))
+        {
             return Err("Milestone unavailable. Refresh this project.");
         }
         let (id, number) = op.repo.create(&details, milestone).await?;
@@ -383,13 +405,13 @@ pub async fn create_issue(
         let issue = data
             .issues
             .iter()
-            .find(|i| i.id == id && i.number == number)
+            .find(|i| i.id == id.into() && i.number == number)
             .ok_or(CHECK)?;
         Ok(Created {
             id,
             number,
             milestone_id: issue.milestone_id,
-            partial: issue.milestone_id != milestone || !details.matches(issue),
+            partial: issue.milestone_id != milestone.map(RemoteId::from) || !details.matches(issue),
         })
     })
     .await
@@ -414,7 +436,7 @@ pub async fn save_milestone(
         if !data
             .milestones
             .iter()
-            .any(|m| m.id == id && draft.matches(m))
+            .any(|m| m.id == id.into() && draft.matches(m))
         {
             return Err(CHECK);
         }
@@ -451,7 +473,7 @@ async fn update_activity(
     with_repository(app, state, target.project, async move |op| {
         let issue = op.displayed(target.issue, &target.revision)?;
         let entries = op.repo.activity(issue, body.as_deref()).await?;
-        storage::save_activity(op.pool, op.project, issue.id, &entries)
+        storage::save_activity(op.pool, op.project, target.issue, &entries)
             .await
             .map_err(|_| if body.is_some() { activity::CHECK } else { DB })?;
         Ok(entries)
@@ -483,7 +505,7 @@ pub async fn set_issue_read(
     app: tauri::AppHandle,
     state: State<'_, Workspace>,
     project: i64,
-    issue: i64,
+    issue: RemoteId,
     revision: String,
     read: bool,
 ) -> Result<(), &'static str> {

@@ -1,3 +1,4 @@
+import type { RemoteId } from "./projects";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 export { productName as APP_NAME } from "../../src-tauri/tauri.conf.json";
 
@@ -13,9 +14,11 @@ export const desktop = {
 
 export type Discovery = {
   site?: string;
-  account: { id: number; login: string };
+  workspace?: string;
+  host?: string;
+  account: { id: RemoteId; login: string };
   repositories: {
-    id: number;
+    id: RemoteId;
     full_name: string;
     display_name?: string;
     private: boolean;
@@ -24,7 +27,11 @@ export type Discovery = {
   }[];
 };
 
-function connection(provider: "github" | "gitlab") {
+export function discoveryHost(data: Discovery) {
+  return data.host ?? data.site ?? "github.com";
+}
+
+function connection(provider: "github" | "gitlab" | "plane") {
   return {
     discover: () => invoke<Discovery | null>("provider_discover", { provider }),
     retryCredentials: () =>
@@ -48,6 +55,18 @@ export const gitlab = {
     invoke<Discovery>("provider_connect", { provider: "gitlab", token, site }),
 };
 
+export const plane = {
+  ...connection("plane"),
+  connect: (token: string, site: string, workspace: string) =>
+    invoke<Discovery>("provider_connect", {
+      provider: "plane",
+      token,
+      site,
+      workspace,
+    }),
+};
+export const connections = { GitHub: github, GitLab: gitlab, Plane: plane };
+
 export function isCredentialError(
   error: unknown,
 ): error is { credentials: string } {
@@ -59,14 +78,15 @@ export function isCredentialError(
   );
 }
 
-export function isGitlabDiscoveryError(
+export function isSiteDiscoveryError(
   error: unknown,
-): error is { site: string; message: string } {
+): error is { site: string; workspace?: string; message: string } {
   return (
     typeof error === "object" &&
     error !== null &&
     "site" in error &&
     typeof error.site === "string" &&
+    (!("workspace" in error) || typeof error.workspace === "string") &&
     "message" in error &&
     typeof error.message === "string"
   );

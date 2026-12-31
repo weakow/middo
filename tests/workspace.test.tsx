@@ -114,7 +114,7 @@ it("keeps embedded HTML, links and remote images inert", () => {
   expect(screen.getByText("private")).toBeTruthy();
 });
 
-import { desktop, github, gitlab } from "../src/lib/native";
+import { desktop, github, gitlab, plane } from "../src/lib/native";
 import { workspace, type Saved } from "../src/lib/projects";
 import { waitFor } from "@testing-library/react";
 
@@ -751,7 +751,7 @@ it("opens only fixtures in desktop sample mode and keeps keyboard navigation", a
   expect(list).not.toHaveBeenCalled();
   await screen.findByText("v0.1.0 · macos");
   expect(screen.getByText("Samples only")).toBeTruthy();
-  for (const name of ["GitHub", "GitLab", "Add project"]) {
+  for (const name of ["GitHub", "GitLab", "Plane", "Add project"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
   await user.keyboard("{ArrowDown}");
@@ -1349,7 +1349,7 @@ it("adds only the chosen GitLab projects from 296 results and opens the first se
         id,
         host,
         remote_id: remote,
-        name: catalog.repositories[remote - 1].full_name,
+        name: catalog.repositories[Number(remote) - 1].full_name,
         refreshed: 1,
         unread: 0,
       });
@@ -1507,14 +1507,14 @@ it("distinguishes identical remote IDs, keeps successful additions and retries o
     .mockImplementation(async (host, remote) => {
       if (remote === 2 && fail) throw "Access denied";
       saved.push({
-        id: remote + 1,
+        id: Number(remote) + 1,
         host,
         remote_id: remote,
-        name: catalog.repositories[remote - 1].full_name,
+        name: catalog.repositories[Number(remote) - 1].full_name,
         refreshed: 1,
         unread: 0,
       });
-      return remote + 1;
+      return Number(remote) + 1;
     });
   render(<App />);
   await screen.findByTitle("other/app-1");
@@ -1539,4 +1539,162 @@ it("distinguishes identical remote IDs, keeps successful additions and retries o
     [site, 2],
     [site, 2],
   ]);
+});
+
+it("reads cached Plane work items by identifier and binds read actions to their UUID and revision", async () => {
+  mockDesktop();
+  const user = userEvent.setup();
+  const host = "plane:https://app.plane.so/trails";
+  const remote = "10000000-0000-4000-a000-000000000001";
+  const item = "20000000-0000-4000-a000-000000000001";
+  const group = "50000000-0000-4000-a000-000000000001";
+  const base = {
+    ...projects[0].issues[0],
+    number: 42,
+    id: item,
+    identifier: "MAP-42",
+    title: "Download a route",
+    body: "**View offline**",
+    revision: "read:v1:current",
+    closed: false,
+    reason: "In progress",
+    assignees: ["Riley"],
+    unread: false,
+    milestone_id: group,
+    milestone: "Field test",
+  };
+  vi.spyOn(workspace, "list").mockResolvedValue([
+    {
+      id: 1,
+      host,
+      remote_id: remote,
+      name: "Trail Maps",
+      unread: 0,
+      refreshed: 1,
+    },
+  ]);
+  vi.spyOn(workspace, "sync").mockResolvedValue("disconnected");
+  vi.spyOn(workspace, "cached").mockResolvedValue({
+    issues: [
+      base,
+      {
+        ...base,
+        number: 420,
+        id: "20000000-0000-4000-a000-000000000002",
+        identifier: "MAP-420",
+        title: "Old paths",
+        closed: true,
+        reason: "Cancelled",
+      },
+    ],
+    milestones: [{ id: group, name: "Field test", closed: false }],
+  });
+  const mark = vi.spyOn(workspace, "setRead").mockResolvedValue();
+  render(<App />);
+  await screen.findByText("Plane disconnected · Cached data");
+  await screen.findByRole("heading", { name: base.title });
+  expect(screen.getByText("In progress")).toBeTruthy();
+  expect(screen.getByText("Assigned to Riley")).toBeTruthy();
+  expect(screen.getByText("View offline").tagName).toBe("STRONG");
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("heading", { name: "Old paths" })).toBeTruthy();
+  await user.keyboard("/map-42");
+  expect(screen.queryByText("Old paths")).toBeNull();
+  expect(screen.getByRole("heading", { name: base.title })).toBeTruthy();
+  await user.click(screen.getByText("Mark as unread"));
+  await waitFor(() =>
+    expect(mark).toHaveBeenCalledWith({
+      project: 1,
+      issue: item,
+      revision: base.revision,
+      read: false,
+    }),
+  );
+  await user.keyboard("/#420");
+  expect(screen.getByRole("heading", { name: "Old paths" })).toBeTruthy();
+  expect(screen.getByText("Cancelled")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  vi.spyOn(plane, "discover").mockResolvedValue(null);
+  await user.click(screen.getByRole("button", { name: "Add project" }));
+  expect(
+    within(screen.getByRole("dialog"))
+      .getByRole("button", { name: "Plane" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+});
+
+it("keeps connected Plane work items read-only while allowing local review and ordering", async () => {
+  mockDesktop("local");
+  const user = userEvent.setup();
+  const group = "50000000-0000-4000-a000-000000000001";
+  const items = [42, 41].map((number) => ({
+    ...projects[0].issues[0],
+    number,
+    id: `20000000-0000-4000-a000-0000000000${number}`,
+    identifier: `MAP-${number}`,
+    revision: `read-${number}`,
+    review_revision: `review-${number}`,
+    title: `Route ${number}`,
+    unread: false,
+    closed: false,
+    milestone_id: group,
+    milestone: "Field test",
+  }));
+  vi.spyOn(workspace, "list").mockResolvedValue([
+    {
+      id: 7,
+      name: "Trail maps",
+      host: "plane:https://work.test/trails",
+      remote_id: "10000000-0000-4000-a000-000000000001",
+      unread: 0,
+      refreshed: 1,
+    },
+  ]);
+  vi.spyOn(workspace, "sync").mockResolvedValue("synced");
+  vi.spyOn(workspace, "cached").mockResolvedValue({
+    issues: items,
+    milestones: [{ id: group, name: "Field test", closed: false }],
+  });
+  vi.spyOn(workspace, "inbox").mockResolvedValue([
+    { ...items[1], project: 7, issue: items[1].id, reason: "Changed" },
+  ]);
+  const order = vi.spyOn(workspace, "order").mockResolvedValue();
+  const review = vi.spyOn(workspace, "review").mockResolvedValue();
+  render(<App />);
+  await screen.findByRole("heading", { name: "Route 42" });
+  for (const name of [
+    "New issue",
+    "Manage milestones",
+    "Edit issue",
+    "Move to milestone",
+    "Comments and activity",
+  ]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+  await user.click(screen.getByLabelText("Review Inbox"));
+  await user.keyboard("map-41");
+  expect(
+    await screen.findByText(/work.test\/trails\/Trail maps · MAP-41/),
+  ).toBeTruthy();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("heading", { name: "Route 41" });
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toContain("MAP-41"),
+  );
+  await user.keyboard("m");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+  await waitFor(() =>
+    expect(order).toHaveBeenCalledWith(7, group, false, [
+      items[1].id,
+      items[0].id,
+    ]),
+  );
+  await user.click(screen.getByText("Mark reviewed"));
+  expect(review).toHaveBeenCalledWith({
+    project: 7,
+    issue: items[1].id,
+    revision: "read-41",
+    review_revision: "review-41",
+  });
 });

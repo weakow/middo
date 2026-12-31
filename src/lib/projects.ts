@@ -1,6 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
+export type RemoteId = number | string;
+export function gitId(id: RemoteId | undefined) {
+  if (typeof id !== "number" || id <= 0)
+    throw "This action requires a GitHub or GitLab project.";
+  return id;
+}
 export type Issue = {
-  id?: number;
+  id?: RemoteId;
+  identifier?: string;
+  reason?: string | null;
   number: number;
   title: string;
   body: string;
@@ -16,7 +24,7 @@ export type Issue = {
   review_revision?: string | null;
   reviewed?: boolean;
   milestone?: string;
-  milestone_id?: number | null;
+  milestone_id?: RemoteId | null;
 };
 export type IssueDetails = {
   title: string;
@@ -25,7 +33,7 @@ export type IssueDetails = {
   assignees: string[];
 };
 export type Milestone = {
-  id?: number;
+  id?: RemoteId;
   name: string;
   closed?: boolean;
   description?: string | null;
@@ -57,7 +65,7 @@ export type Project = {
 export type Saved = {
   id: number;
   host: string;
-  remote_id: number;
+  remote_id: RemoteId;
   alias?: string | null;
   directory?: string | null;
   remote?: string | null;
@@ -65,13 +73,17 @@ export type Saved = {
   unread: number;
   refreshed: number | null;
 };
-export type Provider = "GitHub" | "GitLab";
+export const providers = ["GitHub", "GitLab", "Plane"] as const;
+export type Provider = (typeof providers)[number];
+export function displayHost(host: string) {
+  return host.replace(/^plane:/, "");
+}
 export type InboxRow = Pick<
   Issue,
-  "number" | "title" | "updated" | "closed"
+  "number" | "identifier" | "title" | "updated" | "closed"
 > & {
   project: number | string;
-  issue: number;
+  issue: RemoteId;
   reason: "New" | "Changed" | "Changed since review";
 };
 export type Entry = {
@@ -83,17 +95,18 @@ export type Entry = {
 };
 type Displayed = { project: number; issue: number; revision: string };
 export function providerOf(host: string): Provider {
+  if (host.startsWith("plane:")) return "Plane";
   return host === "github.com" ? "GitHub" : "GitLab";
 }
-export type Selection = { host: string; remote: number; name: string };
+export type Selection = { host: string; remote: RemoteId; name: string };
 export type AddFailure = { project: Selection; message: string };
 type Snapshot = {
-  milestones: (Milestone & { id: number; closed: boolean })[];
+  milestones: (Milestone & { id: RemoteId; closed: boolean })[];
   issues: (Issue & {
-    id: number;
+    id: RemoteId;
     revision: string;
     unread: boolean;
-    milestone_id: number | null;
+    milestone_id: RemoteId | null;
   })[];
 };
 export type Folder = {
@@ -105,8 +118,12 @@ export type ProjectChange =
   | { kind: "rename"; alias: string };
 export const workspace = {
   inbox: () => invoke<InboxRow[]>("inbox"),
-  review: (action: Displayed & { review_revision: string }) =>
-    invoke<void>("mark_reviewed", { action }),
+  review: (action: {
+    project: number;
+    issue: RemoteId;
+    revision: string;
+    review_revision: string;
+  }) => invoke<void>("mark_reviewed", { action }),
   cachedActivity: (project: number, issue: number) =>
     invoke<Entry[] | null>("cached_activity", { project, issue }),
   refreshActivity: (target: Displayed) =>
@@ -128,9 +145,9 @@ export const workspace = {
   ) => invoke<void>("edit_issue", { project, issue, revision, details }),
   order: (
     project: number,
-    milestone: number | null,
+    milestone: RemoteId | null,
     closed: boolean,
-    ids: number[],
+    ids: RemoteId[],
   ) => invoke<void>("order_issues", { project, milestone, closed, ids }),
   move: (action: {
     project: number;
@@ -147,12 +164,12 @@ export const workspace = {
     invoke<void>("open_directory", { id, action }),
   setRead: (action: {
     project: number;
-    issue: number;
+    issue: RemoteId;
     revision: string;
     read: boolean;
   }) => invoke<void>("set_issue_read", action),
   list: () => invoke<Saved[]>("list_projects"),
-  add: (host: string, remote: number) =>
+  add: (host: string, remote: RemoteId) =>
     invoke<number>("add_project", { host, remote }),
   sync: (id: number, manual: boolean) =>
     invoke<"synced" | "disconnected" | "credentialsUnavailable">(

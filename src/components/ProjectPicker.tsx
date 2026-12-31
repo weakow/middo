@@ -1,7 +1,13 @@
 import { useRef, useState } from "react";
 import { Lock } from "lucide-react";
-import type { Discovery } from "../lib/native";
-import type { Saved, Selection } from "../lib/projects";
+import { discoveryHost, type Discovery } from "../lib/native";
+import {
+  displayHost,
+  providerOf,
+  type RemoteId,
+  type Saved,
+  type Selection,
+} from "../lib/projects";
 
 type Props = {
   data: Discovery;
@@ -55,7 +61,10 @@ export function ProjectPicker({
   const [filter, show] = useState<"All" | "Selected" | "Added">("All");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const host = data.site ?? "github.com";
+  const host = discoveryHost(data);
+  const isPlane = providerOf(host) === "Plane";
+  const other = selected.filter((p) => p.host !== host);
+  const otherProviders = [...new Set(other.map((p) => providerOf(p.host)))];
   const added = new Set(
     projects.filter((p) => p.host === host).map((p) => p.remote_id),
   );
@@ -74,7 +83,7 @@ export function ProjectPicker({
   const count = data.repositories.length;
   const singular = data.site ? "project" : "repository";
   const plural = data.site ? "projects" : "repositories";
-  function toggle(remote: number, name: string) {
+  function toggle(remote: RemoteId, name: string) {
     if (busy || added.has(remote)) return;
     select(
       checked.has(remote)
@@ -105,8 +114,8 @@ export function ProjectPicker({
     >
       <div className="pickerAccount">
         <strong>@{data.account.login}</strong>
-        <span className="truncate" title={host}>
-          {host}
+        <span className="truncate" title={displayHost(host)}>
+          {displayHost(host)}
         </span>
         <span className="ml-auto shrink-0">
           {count} {count === 1 ? singular : plural}
@@ -118,9 +127,11 @@ export function ProjectPicker({
         ref={input}
         aria-label={`Find ${singular}`}
         placeholder={
-          data.site
-            ? "Search projects or paste a GitLab URL"
-            : "Search repositories or paste a GitHub URL"
+          isPlane
+            ? "Search by project name or identifier"
+            : data.site
+              ? "Search projects or paste a GitLab URL"
+              : "Search repositories or paste a GitHub URL"
         }
         value={query}
         onChange={(e) => {
@@ -207,9 +218,11 @@ export function ProjectPicker({
         {!rows.length && (
           <li className="muted">
             {!count
-              ? data.site
-                ? "No projects visible. Check your GitLab project memberships."
-                : "No repositories visible. Check token access."
+              ? isPlane
+                ? "No projects visible. Check your Plane workspace and project access."
+                : data.site
+                  ? "No projects visible. Check your GitLab project memberships."
+                  : "No repositories visible. Check token access."
               : !term && filter !== "All"
                 ? `No ${plural} ${filter.toLowerCase()} on this site.`
                 : `No matching ${plural}.`}
@@ -218,9 +231,11 @@ export function ProjectPicker({
       </ul>
       {error && <p role="alert">{error}</p>}
       <small>
-        {selected.length > checked.size
-          ? `${selected.length - checked.size} also selected on ${data.site ? "GitHub" : "GitLab"}.`
-          : "Only projects you add will sync issues and milestones to this device."}
+        {other.length
+          ? `${other.length} also selected on ${otherProviders.join(" and ")}.`
+          : isPlane
+            ? "Only projects you add will sync work items to this device."
+            : "Only projects you add will sync issues and milestones to this device."}
       </small>
       <div className="actions">
         <span className="mr-auto" role="status">

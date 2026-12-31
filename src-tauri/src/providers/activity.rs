@@ -101,13 +101,14 @@ fn normalize(
 impl Repository<'_> {
     async fn timeline(&self, issue: &Issue) -> Result<Vec<Entry>, &'static str> {
         match self.access {
+            Access::Plane(..) => Err(super::plane::READ_ONLY),
             Access::Github(token) => {
                 let prefix = format!("repos/{}/issues/{}", self.name, issue.number);
                 let notes =
                     github::pages(&self.client, token, &format!("{prefix}/comments")).await?;
                 let events =
                     github::pages(&self.client, token, &format!("{prefix}/events")).await?;
-                normalize(notes, events, false, issue.id)
+                normalize(notes, events, false, issue.id.git_id()?)
             }
             Access::Gitlab(site, token) => {
                 let path = format!(
@@ -119,7 +120,7 @@ impl Repository<'_> {
                     &path,
                 )
                 .await?;
-                normalize(notes, vec![], true, issue.id)
+                normalize(notes, vec![], true, issue.id.git_id()?)
             }
         }
     }
@@ -163,7 +164,7 @@ impl Repository<'_> {
                 &json!({"body":body}),
             )
             .await?;
-        let posted = comment(&row, gitlab, issue.id)
+        let posted = comment(&row, gitlab, issue.id.git_id()?)
             .map_err(|_| UNKNOWN)?
             .filter(|note| !note.system)
             .ok_or(UNKNOWN)?;

@@ -1,4 +1,4 @@
-use crate::providers::{github, gitlab, Discovery};
+use crate::providers::{github, gitlab, plane, Discovery};
 use crate::{sync::Workspace, Profile, PROFILE};
 use keyring::{Entry, Error};
 use serde::{Deserialize, Serialize};
@@ -17,14 +17,17 @@ const STORAGE: &str =
 pub enum Provider {
     Github,
     Gitlab,
+    Plane,
 }
 
 impl Provider {
     // Existing GitHub projects use the bare domain. GitLab identities always
-    // include the canonical HTTPS origin and any installation path.
+    // include the HTTPS site. Plane includes a provider prefix and workspace.
     pub fn for_host(host: &str) -> Self {
         if host == "github.com" {
             Self::Github
+        } else if host.starts_with("plane:") {
+            Self::Plane
         } else {
             Self::Gitlab
         }
@@ -34,13 +37,16 @@ impl Provider {
         match self {
             Self::Github => "github.com",
             Self::Gitlab => "gitlab.com",
+            Self::Plane => "plane.so",
         }
     }
 
     pub fn lock(self) -> &'static RwLock<Session> {
         static GITHUB: RwLock<Session> = RwLock::const_new(Session::new(Provider::Github));
         static GITLAB: RwLock<Session> = RwLock::const_new(Session::new(Provider::Gitlab));
+        static PLANE: RwLock<Session> = RwLock::const_new(Session::new(Provider::Plane));
         match self {
+            Self::Plane => &PLANE,
             Self::Github => &GITHUB,
             Self::Gitlab => &GITLAB,
         }
@@ -63,6 +69,16 @@ impl Provider {
     fn restore(self, saved: String) -> Result<Access, &'static str> {
         match self {
             Self::Github => Ok(Access::Github(saved)),
+            Self::Plane => {
+                let credential: PlaneCredential =
+                    serde_json::from_str(&saved).map_err(|_| STORAGE)?;
+                if !valid_token(&credential.token) {
+                    return Err(STORAGE);
+                }
+                let site = plane::Site::parse(&credential.site, &credential.workspace)
+                    .map_err(|_| STORAGE)?;
+                Ok(Access::Plane(site, credential.token))
+            }
             Self::Gitlab => {
                 let (site, token) = GitlabCredential::restore(saved)?;
                 Ok(Access::Gitlab(site, token))
@@ -139,6 +155,7 @@ impl Session {
 pub enum Access {
     Github(String),
     Gitlab(gitlab::Site, String),
+    Plane(plane::Site, String),
 }
 
 impl Access {
@@ -146,12 +163,20 @@ impl Access {
         match self {
             Self::Github(_) => "github.com",
             Self::Gitlab(site, _) => site.as_str(),
+            Self::Plane(site, _) => &site.host,
         }
     }
 }
 
 // Keep the site and secret in one keyring write so a saved PAT can never be
 // paired with a newly edited URL, even if the app quits during replacement.
+#[derive(Serialize, Deserialize)]
+struct PlaneCredential {
+    site: String,
+    workspace: String,
+    token: String,
+}
+
 #[derive(Serialize, Deserialize)]
 struct GitlabCredential {
     site: String,
@@ -184,8 +209,15 @@ fn valid_token(token: &str) -> bool {
 #[serde(untagged)]
 pub enum DiscoveryError {
     Message(&'static str),
-    Credentials { credentials: &'static str },
-    Gitlab { site: String, message: &'static str },
+    Credentials {
+        credentials: &'static str,
+    },
+    Site {
+        site: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
+        message: &'static str,
+    },
 }
 
 fn optional<T>(result: keyring::Result<T>) -> keyring::Result<Option<T>> {
@@ -244,10 +276,20 @@ pub async fn provider_discover(
         Access::Github(token) => github::discover(token)
             .await
             .map_err(DiscoveryError::Message)?,
+        Access::Plane(site, token) => {
+            plane::discover(site, token)
+                .await
+                .map_err(|message| DiscoveryError::Site {
+                    site: site.url.clone(),
+                    workspace: Some(site.workspace.clone()),
+                    message,
+                })?
+        }
         Access::Gitlab(site, token) => {
             gitlab::discover(site, token)
                 .await
-                .map_err(|message| DiscoveryError::Gitlab {
+                .map_err(|message| DiscoveryError::Site {
+                    workspace: None,
                     site: site.as_str().to_owned(),
                     message,
                 })?
@@ -263,8 +305,9 @@ pub async fn provider_connect(
     provider: Provider,
     token: String,
     site: Option<String>,
+    workspace: Option<String>,
 ) -> Result<Discovery, &'static str> {
-    connect(&app, &state, provider, Some(token), site).await
+    connect(&app, &state, provider, Some(token), site, workspace).await
 }
 
 #[tauri::command]
@@ -277,7 +320,7 @@ pub async fn provider_connect_cli(
     if *PROFILE != Profile::Local {
         return Err("CLI connections require Middo Local.");
     }
-    connect(&app, &state, provider, None, site).await
+    connect(&app, &state, provider, None, site, None).await
 }
 
 async fn connect(
@@ -286,38 +329,60 @@ async fn connect(
     provider: Provider,
     token: Option<String>,
     site: Option<String>,
+    workspace: Option<String>,
 ) -> Result<Discovery, &'static str> {
     let mut session = provider.lock().write().await;
-    let site = match provider {
-        Provider::Github => None,
-        Provider::Gitlab => Some(gitlab::Site::parse(site.as_deref().unwrap_or_default())?),
-    };
     let from_cli = token.is_none();
-    let token = match token {
-        Some(token) => token,
-        None => cli::token(site.as_ref()).await?,
+    let gitlab_site = if matches!(provider, Provider::Gitlab) {
+        Some(gitlab::Site::parse(site.as_deref().unwrap_or_default())?)
+    } else {
+        None
+    };
+    let token = match (token, provider) {
+        (Some(token), _) => token,
+        (None, Provider::Plane) => return Err("Plane requires an API key."),
+        (None, _) => cli::token(gitlab_site.as_ref()).await?,
     };
     let token = token.trim();
     if !valid_token(token) {
         return Err("Enter a personal access token without spaces or line breaks.");
     }
-    let (result, access) = match site {
-        None => (
+    let (result, access) = match provider {
+        Provider::Github => (
             github::discover(token).await?,
             Access::Github(token.to_owned()),
         ),
-        Some(site) => {
+        Provider::Plane => {
+            let site = plane::Site::parse(
+                site.as_deref().unwrap_or_default(),
+                workspace.as_deref().unwrap_or_default(),
+            )?;
+            let (site, result) = plane::connect(site, token).await?;
+            (result, Access::Plane(site, token.to_owned()))
+        }
+        Provider::Gitlab => {
+            let site = gitlab_site.ok_or("Enter the GitLab site URL.")?;
             let result = gitlab::discover(&site, token).await?;
             (result, Access::Gitlab(site, token.to_owned()))
         }
     };
     if *PROFILE == Profile::Local {
         // Only a successful CLI connection authorizes restoration on a future launch.
-        let binding = from_cli.then_some((access.host(), result.account_id()));
+        let binding = if from_cli {
+            Some((access.host(), result.account_id()?))
+        } else {
+            None
+        };
         cli::remember(state.pool(app).await?, provider, binding).await?;
     } else if PROFILE.uses_keyring() {
         let credential = match &access {
             Access::Github(token) => token.clone(),
+            Access::Plane(site, token) => serde_json::to_string(&PlaneCredential {
+                site: site.url.clone(),
+                workspace: site.workspace.clone(),
+                token: token.clone(),
+            })
+            .map_err(|_| STORAGE)?,
             Access::Gitlab(site, token) => serde_json::to_string(&GitlabCredential {
                 site: site.as_str().to_owned(),
                 token: token.clone(),
@@ -517,4 +582,52 @@ fn native_round_trip() {
     assert_eq!(retained.unwrap(), "github smoke check");
     assert!(matches!(gitlab().get_password(), Err(Error::NoEntry)));
     assert!(matches!(github().get_password(), Err(Error::NoEntry)));
+}
+
+#[test]
+fn plane_keys_do_not_cross_workspaces_sites_or_providers() {
+    let provider: Provider = serde_json::from_str("\"plane\"").unwrap();
+    assert_eq!(provider.entry_name(), "plane.so");
+    assert!(matches!(
+        Provider::for_host("plane:https://work.test/maps"),
+        Provider::Plane
+    ));
+    assert!(matches!(
+        Provider::for_host("https://work.test/maps"),
+        Provider::Gitlab
+    ));
+    assert!(provider.restore("unbound-example".into()).is_err());
+    assert!(provider
+        .restore(r#"{"site":"https://work.test","token":"example","workspace":"../other"}"#.into())
+        .is_err());
+    tauri::async_runtime::block_on(async {
+        let session = Session::new(provider);
+        let saved = serde_json::to_string(&PlaneCredential {
+            site: "https://work.test:8443/tools/".into(),
+            workspace: "maps".into(),
+            token: "example".into(),
+        })
+        .unwrap();
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        session
+            .load(async { provider.restore(saved).map(Some) })
+            .await
+            .unwrap();
+        let host = "plane:https://work.test:8443/tools/maps";
+        assert!(
+            matches!(session.project_access(&pool, host).await, Ok(Some(Access::Plane(_, key))) if key == "example")
+        );
+        for other in [
+            "plane:https://work.test:8443/tools/team",
+            "plane:https://work.test/tools/maps",
+            "https://work.test:8443/tools/maps",
+            "plane:https://app.plane.so/maps",
+        ] {
+            assert!(session
+                .project_access(&pool, other)
+                .await
+                .unwrap()
+                .is_none());
+        }
+    });
 }

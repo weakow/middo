@@ -1,0 +1,35 @@
+{
+  "count": 2,
+  "total_results": 2,
+  "next_cursor": "100:1:0",
+  "next_page_results": false,
+  "results": [
+    {
+      "id": "20000000-0000-4000-a000-000000000001",
+      "project": "10000000-0000-4000-a000-000000000001",
+      "sequence_id": 42,
+      "name": "Download a route",
+      "description_html": "<h2>Offline maps</h2><p>Save a <strong>route</strong> &amp; its <a href=\"https://example.test/track\">notes</a>.</p><ul><li>Open the map</li><li>Choose a route</li></ul><pre><code>load_map()</code></pre><script>ignoreMe()</script><img src=\"https://example.test/pixel\" alt=\"Diagram\">",
+      "state": { "id": "30000000-0000-4000-a000-000000000001", "group": "started", "name": "In progress" },
+      "labels": [{ "id": "40000000-0000-4000-a000-000000000001", "name": "Maps", "color": "#ff7700" }],
+      "assignees": [{ "id": "00000000-0000-4000-a000-000000000002", "display_name": "Riley" }],
+      "created_by": { "id": "00000000-0000-4000-a000-000000000001", "display_name": "reader" },
+      "created_at": "2026-04-12T12:34:56Z",
+      "updated_at": "2026-04-13T12:34:56Z"
+    },
+    {
+      "id": "20000000-0000-4000-a000-000000000002",
+      "project": "10000000-0000-4000-a000-000000000001",
+      "sequence_id": 420,
+      "name": "Old paths",
+      "description_html": null,
+      "description_stripped": "Remove duplicates",
+      "state": { "id": "30000000-0000-4000-a000-000000000002", "group": "cancelled", "name": "Cancelled" },
+      "labels": [],
+      "assignees": [],
+      "created_by": null,
+      "created_at": "2026-04-10T12:34:56Z",
+      "updated_at": "2026-04-11T12:34:56Z"
+    }
+  ]
+}

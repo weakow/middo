@@ -5,9 +5,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { desktop, github, gitlab, isCredentialError } from "../lib/native";
+import { desktop, connections, isCredentialError } from "../lib/native";
 import {
   workspace,
+  gitId,
   providerOf,
   type Provider,
   type Project,
@@ -98,7 +99,7 @@ export function useProjects() {
     networkMode: "always",
     retry: false,
     mutationFn: (provider: Provider) =>
-      (provider === "GitLab" ? gitlab : github).retryCredentials(),
+      connections[provider].retryCredentials(),
     onSuccess: (host, provider) => connectionChanged(provider, host),
   });
   useEffect(() => {
@@ -292,9 +293,11 @@ export function useProjects() {
     return write((project) =>
       workspace.move({
         project,
-        issue: issue.id!,
+        issue: gitId(issue.id),
         revision: issue.revision!,
-        destination: target?.id ? { milestone: target.id } : "unassigned",
+        destination: target?.id
+          ? { milestone: gitId(target.id) }
+          : "unassigned",
       }),
     );
   }
@@ -325,7 +328,7 @@ export function useProjects() {
     }
     if (target && !target.id) throw "Refresh before choosing this milestone.";
     return write((project) =>
-      workspace.create(project, details, target?.id ?? null),
+      workspace.create(project, details, target ? gitId(target.id) : null),
     );
   }
   async function saveMilestone(
@@ -380,10 +383,11 @@ export function useProjects() {
     if (!issue.id || !issue.revision)
       throw "Refresh before editing this issue.";
     return write((project) =>
-      workspace.edit(project, issue.id!, issue.revision!, details),
+      workspace.edit(project, gitId(issue.id), issue.revision!, details),
     );
   }
   async function write<T>(send: (project: number) => Promise<T>): Promise<T> {
+    if (activeProvider === "Plane") throw "Plane work items are read-only.";
     if (
       !active ||
       disconnected ||

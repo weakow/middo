@@ -14,10 +14,11 @@ const ROOT_ONLY: &str =
 const INVALID: &str = "Invalid saved CLI connection. Edit the connection to reconnect.";
 const CHANGED: &str = "The CLI account changed. Switch back and retry or edit the connection to confirm a new account.";
 
-fn key(provider: Provider) -> &'static str {
+fn key(provider: Provider) -> Option<&'static str> {
     match provider {
-        Provider::Github => "github",
-        Provider::Gitlab => "gitlab",
+        Provider::Github => Some("github"),
+        Provider::Gitlab => Some("gitlab"),
+        Provider::Plane => None,
     }
 }
 
@@ -26,12 +27,19 @@ pub async fn remember(
     provider: Provider,
     binding: Option<(&str, u64)>,
 ) -> Result<(), &'static str> {
+    let Some(key) = key(provider) else {
+        return if binding.is_none() {
+            Ok(())
+        } else {
+            Err(INVALID)
+        };
+    };
     if let Some((host, account)) = binding {
         sqlx::query(
             "INSERT INTO cli_connections(provider,host,account_id) VALUES(?,?,?)
              ON CONFLICT(provider) DO UPDATE SET host=excluded.host, account_id=excluded.account_id",
         )
-        .bind(key(provider))
+        .bind(key)
         .bind(host)
         .bind(i64::try_from(account).map_err(|_| INVALID)?)
         .execute(pool)
@@ -39,7 +47,7 @@ pub async fn remember(
         .map_err(|_| DB)?;
     } else {
         sqlx::query("DELETE FROM cli_connections WHERE provider=?")
-            .bind(key(provider))
+            .bind(key)
             .execute(pool)
             .await
             .map_err(|_| DB)?;
@@ -72,10 +80,13 @@ async fn restore_with<F: Future<Output = Result<(Access, u64), &'static str>>>(
     provider: Provider,
     login: impl FnOnce(Option<Site>) -> F,
 ) -> Result<Option<Access>, &'static str> {
+    let Some(key) = key(provider) else {
+        return Ok(None);
+    };
     let binding = sqlx::query_as::<_, (String, i64)>(
         "SELECT host, account_id FROM cli_connections WHERE provider=?",
     )
-    .bind(key(provider))
+    .bind(key)
     .fetch_optional(pool)
     .await
     .map_err(|_| DB)?;
@@ -85,7 +96,7 @@ async fn restore_with<F: Future<Output = Result<(Access, u64), &'static str>>>(
     // Never infer a CLI destination from cached projects or use a different CLI account.
     let site = match provider {
         Provider::Github if host == "github.com" => None,
-        Provider::Github => return Err(INVALID),
+        Provider::Github | Provider::Plane => return Err(INVALID),
         Provider::Gitlab => {
             let site = Site::parse(&host).map_err(|_| INVALID)?;
             if site.as_str() != host || gitlab_host(&site).is_err() {
@@ -200,6 +211,14 @@ fn restart_restores_only_confirmed_cli_bindings_and_forgets_them_independently()
         let gh = Provider::Github;
         let gl = Provider::Gitlab;
         let unexpected = |_| async { panic!("unapproved CLI lookup") };
+        assert!(restore_with(&pool, Provider::Plane, unexpected)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(remember(&pool, Provider::Plane, Some((host, 1)))
+            .await
+            .is_err());
+        remember(&pool, Provider::Plane, None).await.unwrap();
         storage::add(&pool, host, 17, "team/tools").await.unwrap();
         assert!(restore_with(&pool, gl, unexpected).await.unwrap().is_none());
         remember(&pool, gh, Some(("github.com", 7))).await.unwrap();

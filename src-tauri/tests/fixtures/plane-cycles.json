@@ -1,0 +1,15 @@
+{
+  "count": 1,
+  "total_results": 1,
+  "next_page_results": false,
+  "results": [
+    {
+      "id": "50000000-0000-4000-a000-000000000001",
+      "project": "10000000-0000-4000-a000-000000000001",
+      "name": "Field test",
+      "status": "current",
+      "end_date": "2026-05-01T00:00:00Z",
+      "total_issues": 1
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import { MessageSquare, RefreshCw } from "lucide-react";
 import { sampleActivity } from "../fixtures/activity";
 import {
   workspace,
+  gitId,
   uncertain,
   type Entry,
   type Issue,
@@ -115,13 +116,13 @@ export function Activity({
     retry: false,
     gcTime: project ? 0 : Infinity,
     initialData: project ? undefined : () => sampleActivity(repo, issue.number),
-    queryFn: () => workspace.cachedActivity(project!.id, issue.id!),
+    queryFn: () => workspace.cachedActivity(project!.id, gitId(issue.id)),
   });
   function displayed(i: Issue) {
     if (!project || !i.id || !i.revision) throw "Refresh the project first.";
     if (!connected || !navigator.onLine)
       throw "Offline. Reconnect to refresh activity or comment.";
-    return { project: project.id, issue: i.id, revision: i.revision };
+    return { project: project.id, issue: gitId(i.id), revision: i.revision };
   }
   async function refresh(first: boolean) {
     if (!project || busy) return;

@@ -8,7 +8,9 @@ The release app uses your original projects, cached issues, reading history and 
 
 ## Middo Local
 
-The **Local** suffix identifies a standalone Mac workspace with its own cache. Open **GitHub** or **GitLab**. For GitLab, check the HTTPS site address first. Choose **Use GitHub CLI** or **Use GitLab CLI** to read the existing login for that host, or enter a personal access token as described below and choose **Connect with token**.
+The **Local** suffix identifies a standalone Mac workspace with its own cache. For [Plane](#discover-plane-projects), use a session-only API key. Reconnect after quitting to resume refreshes.
+
+For GitHub and GitLab, open the provider in the sidebar. For GitLab, check the HTTPS site address first. Choose **Use GitHub CLI** or **Use GitLab CLI** to read the existing login for that host, or enter a personal access token as described below and choose **Connect with token**.
 
 CLI connections require `gh` with `auth token --no-refresh` support or `glab` with a personal access token for that host. Middo looks in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`. For a GitLab installation path or a custom port, enter a token instead.
 
@@ -45,9 +47,26 @@ Middo requires HTTPS with a certificate trusted by your system. It does not foll
 
 One GitLab site and account can stay connected alongside GitHub. Changing sites pauses refresh for the previous site. Its saved projects and cached issues remain available. Reconnect to the original site to resume.
 
+## Discover Plane projects
+
+1. Open **Plane** in the desktop sidebar. For Plane Cloud, keep `https://app.plane.so`. Middo sends API requests to `https://api.plane.so`. For self-hosted Plane, enter the installation URL, for example `https://work.example.org:8443/plane`. Leave off the workspace and `/api/v1`.
+2. Copy the **Workspace slug** from the URL. For `https://app.plane.so/trails/projects/`, enter `trails`. Use the spelling from the URL even if the workspace name looks different. When connecting with a new token, Middo tries the exact slug first. If Plane denies access or cannot find that workspace, Middo tries the lowercase spelling once on the same site. Check the resolved workspace above the project list.
+3. On the same site, go to **Profile Settings → Personal Access Tokens** and create a [personal access token](https://developers.plane.so/api-reference/introduction). Check the destination and paste the token. Choose **Connect** or, in Middo Local, **Connect with token**. Middo checks your identity and loads the workspace project list before replacing a connection.
+4. Search by name or identifier, select projects and confirm **Add**. Use `/` to search a project by title, description, label, identifier (`MAP-42`) or exact number (`#42`). Use the arrow keys to read adjacent items. **Closed** includes completed and cancelled work. The reader shows the original state name and assignees.
+
+Use a system-trusted HTTPS certificate. A Plane instance on this computer can also use HTTP with `localhost`, `127.0.0.1` or `[::1]`, including a custom port. For a separate machine on your network, use HTTPS. The server must expose the Plane v1 API at the entered address without redirects.
+
+Middo reads the project's work item list and groups items by milestone. If the project has no milestones or the edition lacks the milestone endpoint, Middo uses cycles when enabled. Items outside the active grouping appear under **Ungrouped**. Rich text is converted to Markdown. Links and images stay inert. Middo does not request separate archives, comments or attachments.
+
+Plane access is read-only. Personal order, read status and [Review Inbox](#review-inbox) work offline. Create, edit, move and comment in Plane itself. Each refresh loads the complete project. If a refresh fails, the previous snapshot stays available.
+
+If you can sign in but cannot list projects, check that the key was created on the same site and belongs to a workspace member. Copy the slug from the browser address bar. If the server redirects to a login page, ask the administrator to check that the reverse proxy exposes `/api/v1/` and forwards the `X-API-Key` header.
+
+One Plane workspace can sync at a time alongside GitHub and GitLab. **Edit connection** lets you replace the site, workspace or token. Changing either destination field clears the token input. Previously added projects stay readable offline. Reconnect to their original site and workspace to resume sync. **Disconnect** removes the saved Plane credential from this device. Revoke the token separately in Plane.
+
 ## Credential prompts
 
-Middo saves tokens only in the OS credential store. The first time it needs a saved connection after launch, your system may ask for permission. Middo reuses that token in memory for all projects on the same connection until you replace it, disconnect or quit. If you edit or remove a credential outside Middo, quit and reopen the app to pick up the change.
+Release and live development builds save tokens only in the OS credential store. The first time it needs a saved connection after launch, your system may ask for permission. Middo reuses that token in memory for all projects on the same connection until you replace it, disconnect or quit. If you edit or remove a credential outside Middo, quit and reopen the app to pick up the change.
 
 If you decline or the credential store is unavailable, Middo pauses sync for that provider. You can still read cached issues. Choose **Retry** above the issue list or in the connection dialog when you’re ready to grant access. You do not need to paste the token again.
 
@@ -55,21 +74,21 @@ On macOS, a new signing identity can cause Keychain to ask again, including the 
 
 ## Add projects
 
-After connecting, the project picker opens with nothing selected. You can also use **+ Add project** in the sidebar and choose **GitHub** or **GitLab**. The available list is not your workspace.
+After connecting, the project picker opens with nothing selected. You can also use **+ Add project** in the sidebar and choose **GitHub**, **GitLab** or **Plane**. The available list is not your workspace.
 
-1. Search by name, owner, group or project path, or paste the full HTTPS repository URL, optionally ending in `.git`. The URL must match a discovered repository on the connected site. Check a row or press **Enter** in search to toggle the first available result. Use **↓** to enter the list, **↑** and **↓** to move, and **Space** to toggle.
+1. Search by name, owner, group or project path, or for GitHub and GitLab paste the full HTTPS repository URL, optionally ending in `.git`. The URL must match a discovered repository on the connected site. Check a row or press **Enter** in search to toggle the first available result. Use **↓** to enter the list, **↑** and **↓** to move, and **Space** to toggle.
 2. Selections survive changes to the search and provider. **Selected** shows your pending choices for the current site. **Added** lists already saved projects from the results. These cannot be added twice.
 3. Check the total, then click **Add 2 projects** (the label reflects the count) or press **Cmd+Enter** / **Ctrl+Enter**. **Esc** clears the search first, then closes the picker. **Cancel** discards pending selections without disconnecting. If only some additions succeed, the others stay selected for retry.
 
-Middo opens the first successfully added project and syncs only saved projects. The first sync fetches open and closed issues and milestones, not pull or merge requests. Manual refresh runs a full sync. Failed refreshes leave the previous complete cache available. The cache is local and unencrypted, including private issue content.
+Middo opens the first successfully added project and syncs only saved projects. The first sync fetches open and closed issues or work items and their groups. Middo excludes pull and merge requests. Manual refresh runs a full sync. Failed refreshes leave the previous complete cache available. The cache is local and unencrypted, including private issue content.
 
 ## Organize projects
 
-GitHub and GitLab projects share one sidebar. Samples appear only when the workspace has no saved projects. Adding the first project hides all samples, even when offline or disconnected. Removing the last project brings them back.
+All providers share one sidebar. Samples appear only when the workspace has no saved projects. Adding the first project hides all samples, even when offline or disconnected. Removing the last project brings them back.
 
 Short names expand to paths when needed to distinguish projects. Hover for the full path. Use **…** beside a saved project to open Project settings. Save a local display name or clear it to use the repository name. Move up and Move down change the sidebar order. The selected issue stays open.
 
-**Remove project** requires confirmation. Middo drops the cached issues, activity, milestones, sync progress, display name and directory link. It keeps the repository identity, read and review history and milestone expansion preferences so you can add it again. Removal leaves the remote repository, local files and account connection untouched.
+**Remove project** requires confirmation. Middo drops the cached issues, activity, milestones, sync progress, display name and directory link. It keeps the project identity, read and review history and milestone expansion preferences so you can add it again. Removal leaves the remote project, local files and account connection untouched.
 
 ### Optional local checkout (GitHub only)
 
@@ -91,7 +110,7 @@ Select an issue by clicking or using the arrow keys and keep it visible in the f
 
 ## Review Inbox
 
-Open **Review Inbox** in the sidebar to see items across saved repositories, most recently updated first. Search by project, number, title or reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.
+Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title or reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.
 
 The first complete sync (or the last cached snapshot on upgrade) establishes a starting point. **New** means first seen afterward. **Changed** and **Changed since review** track title, description, open/closed state and state reason. Comments, labels and assignments do not trigger review.
 

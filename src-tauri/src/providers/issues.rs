@@ -128,6 +128,7 @@ impl<'a> Repository<'a> {
 
     pub async fn get(&self, path: &str) -> Result<Value, &'static str> {
         let response = match self.access {
+            Access::Plane(..) => return Err(super::plane::READ_ONLY),
             Access::Github(token) => {
                 github::get(&self.client, token, &format!("repos/{}/{path}", self.name)).await?
             }
@@ -153,6 +154,7 @@ impl<'a> Repository<'a> {
         data: &Value,
     ) -> Result<Value, &'static str> {
         let req = match self.access {
+            Access::Plane(..) => return Err(super::plane::READ_ONLY),
             Access::Github(token) => self
                 .client
                 .request(
@@ -263,6 +265,7 @@ impl<'a> Repository<'a> {
         self.resolve_assignees(&mut data, details).await?;
         if let Some(id) = milestone {
             match self.access {
+                Access::Plane(..) => return Err(super::plane::READ_ONLY),
                 Access::Github(token) => {
                     let rows = github::pages(
                         &self.client,

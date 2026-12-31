@@ -4,17 +4,22 @@ import userEvent from "@testing-library/user-event";
 import { ProviderConnection } from "../src/components/ProviderConnection";
 import { github } from "../src/lib/native";
 
-vi.mock(import("../src/lib/native"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  desktop: { available: () => true, info: vi.fn() },
-  github: {
+vi.mock(import("../src/lib/native"), async (importOriginal) => {
+  const native = await importOriginal();
+  const github = {
     discover: vi.fn(),
     retryCredentials: vi.fn(),
     connect: vi.fn(),
     connectCli: vi.fn(),
     disconnect: vi.fn(),
-  },
-}));
+  };
+  return {
+    ...native,
+    desktop: { available: () => true, info: vi.fn() },
+    github,
+    connections: { ...native.connections, GitHub: github },
+  };
+});
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };

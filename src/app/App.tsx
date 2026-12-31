@@ -29,6 +29,9 @@ import {
 import { ReviewInbox } from "../components/ReviewInbox";
 import {
   providerOf,
+  displayHost,
+  providers,
+  type RemoteId,
   type Project,
   type Issue,
   type Saved,
@@ -62,7 +65,11 @@ function sidebarNames(saved: Saved[]) {
     }
     return repeated;
   }
-  const short = saved.map((p) => p.alias ?? p.name.split("/").at(-1)!);
+  const short = saved.map(
+    (p) =>
+      p.alias ??
+      (providerOf(p.host) === "Plane" ? p.name : p.name.split("/").at(-1)!),
+  );
   const repeated = duplicates(short);
   const qualified = saved.map((p, i) =>
     repeated.has(short[i]) ? p.name : short[i],
@@ -70,7 +77,7 @@ function sidebarNames(saved: Saved[]) {
   const samePath = duplicates(qualified);
   return saved.map((p, i) =>
     samePath.has(qualified[i])
-      ? `${p.host.replace("https://", "")} / ${qualified[i]}`
+      ? `${displayHost(p.host).replace("https://", "")} / ${qualified[i]}`
       : qualified[i],
   );
 }
@@ -98,7 +105,11 @@ function Sidebar({ model }: { model: Model }) {
           <div className="projectRow" key={p.id}>
             <button
               className="min-w-0 flex-1"
-              title={p.host === "github.com" ? p.name : `${p.host}/${p.name}`}
+              title={
+                p.host === "github.com"
+                  ? p.name
+                  : `${displayHost(p.host)}/${p.name}`
+              }
               aria-pressed={p.id === active?.id}
               onClick={() => select(p.id)}
             >
@@ -153,12 +164,14 @@ function Sidebar({ model }: { model: Model }) {
           })}
       </div>
       <div className="mt-auto" />
-      {model.canConnect && (
-        <>
-          <ProviderConnection provider="GitHub" {...controls} />
-          <ProviderConnection provider="GitLab" {...controls} />
-        </>
-      )}
+      {model.canConnect &&
+        providers.map((provider) => (
+          <ProviderConnection
+            key={provider}
+            provider={provider}
+            {...controls}
+          />
+        ))}
       <Choice
         label="Appearance"
         value={theme}
@@ -265,7 +278,9 @@ function Workspace({
 }) {
   const [query, search] = useState("");
   const [filter, filterBy] = useState("All");
-  const [selection, pick] = useState<number>();
+  const [selection, pick] = useState<RemoteId>();
+  const isPlane = model.active && providerOf(model.active.host) === "Plane";
+  const noun = isPlane ? "work items" : "issues";
   const [dragging, setDragging] = useState<Issue>();
   const [choice, setChoice] = useState<MoveChoice>();
   const [editing, setEditing] = useState<Issue | "new">();
@@ -294,9 +309,13 @@ function Workspace({
   const list = useRef<HTMLDivElement>(null);
   const term = query.trim().toLowerCase();
   const exactNumber = /^#(\d+)$/.exec(term)?.[1];
+  const exactIdentifier =
+    isPlane &&
+    term &&
+    project.issues.some((i) => i.identifier?.toLowerCase() === term);
   const groups = [
     ...project.milestones,
-    { name: "No Milestone", closed: false },
+    { name: isPlane ? "Ungrouped" : "No Milestone", closed: false },
   ].map((m, index) => {
     const key = index === project.milestones.length ? "none" : (m.id ?? m.name);
     const id = project.repo + "/" + key;
@@ -326,6 +345,8 @@ function Workspace({
     if (filter !== "All" && issue.closed !== (filter === "Closed")) continue;
     if (exactNumber !== undefined) {
       if (issue.number !== Number(exactNumber)) continue;
+    } else if (exactIdentifier) {
+      if (issue.identifier?.toLowerCase() !== term) continue;
     } else if (
       term &&
       ![
@@ -333,6 +354,7 @@ function Workspace({
         issue.body,
         ...issue.labels.map((l) => l.name),
         "#" + issue.number,
+        issue.identifier ?? "",
       ].some((s) => s.toLowerCase().includes(term))
     )
       continue;
@@ -417,7 +439,8 @@ function Workspace({
   }
   const connected =
     !model.checkingCli && !model.disconnected && !model.needsCredentials;
-  const canMove = project.milestones.length > 0 && connected;
+  const canWrite = !isPlane && connected;
+  const canMove = project.milestones.length > 0 && canWrite;
   async function move(issue: Issue, destination: string) {
     const group = groups.find((g) => g.id === destination);
     if (!group) throw "Milestone no longer available. Refresh the project.";
@@ -528,28 +551,32 @@ function Workspace({
             >
               <PanelLeft />
             </button>
-            <strong>Issues</strong>
+            <strong>{isPlane ? "Work items" : "Issues"}</strong>
             <span className="muted">{count}</span>
             <div className="ml-auto flex">
-              <button
-                ref={manage}
-                aria-label="Manage milestones"
-                title="Manage milestones"
-                onClick={() => setManaging(true)}
-              >
-                <Milestone />
-              </button>
-              <button
-                ref={newIssue}
-                title="New issue"
-                aria-label="New issue"
-                disabled={!connected}
-                onClick={() => setEditing("new")}
-              >
-                <Plus />
-              </button>
+              {!isPlane && (
+                <>
+                  <button
+                    ref={manage}
+                    aria-label="Manage milestones"
+                    title="Manage milestones"
+                    onClick={() => setManaging(true)}
+                  >
+                    <Milestone />
+                  </button>
+                  <button
+                    ref={newIssue}
+                    title="New issue"
+                    aria-label="New issue"
+                    disabled={!connected}
+                    onClick={() => setEditing("new")}
+                  >
+                    <Plus />
+                  </button>
+                </>
+              )}
               <Choice
-                label="Sort issues"
+                label={isPlane ? "Sort work items" : "Sort issues"}
                 value={mode}
                 change={(v) => prefs.sort(project.repo, v)}
                 options={["Manual", "Updated", "Created", "Number"]}
@@ -557,7 +584,7 @@ function Workspace({
                 <ArrowDownWideNarrow />
               </Choice>
               <Choice
-                label="Filter issues"
+                label={`Filter ${noun}`}
                 value={filter}
                 change={filterBy}
                 options={["All", "Open", "Closed"]}
@@ -608,9 +635,9 @@ function Workspace({
           <label className="search">
             <Search />
             <input
-              aria-label="Search issues"
+              aria-label={`Search ${noun}`}
               ref={input}
-              placeholder="Search issues"
+              placeholder={`Search ${noun}`}
               value={query}
               onChange={(e) => search(e.target.value)}
             />
@@ -678,11 +705,11 @@ function Workspace({
                     />
                   ))}
                 {!g.shut && !g.items.length && (
-                  <p className="empty">No issues</p>
+                  <p className="empty">No {noun}</p>
                 )}
               </DropGroup>
             ))}
-            {!displayed.length && <p className="empty">No matching issues</p>}
+            {!displayed.length && <p className="empty">No matching {noun}</p>}
           </MilestoneDrag>
           {choice && (
             <MoveDialog
@@ -754,7 +781,7 @@ function Workspace({
           <Reader
             key={selected.id ?? selected.number}
             issue={selected}
-            edit={connected ? () => setEditing(selected) : undefined}
+            edit={canWrite ? () => setEditing(selected) : undefined}
             reading={reading}
             review={
               model.showSamples || selected.review_revision
@@ -766,23 +793,29 @@ function Workspace({
             }
             move={canMove ? () => setChoice({ issue: selected }) : undefined}
           >
-            <Activity
-              issue={selected}
-              repo={project.repo}
-              project={model.active}
-              connected={connected}
-            />
+            {!isPlane && (
+              <Activity
+                issue={selected}
+                repo={project.repo}
+                project={model.active}
+                connected={connected}
+              />
+            )}
           </Reader>
         ) : (
           <div className="blank">
             <Milestone />
             {count
-              ? "Expand a milestone"
+              ? isPlane
+                ? "Expand a group"
+                : "Expand a milestone"
               : model.active && !model.active.refreshed
-                ? "No cached issues"
+                ? `No cached ${noun}`
                 : !project.issues.length
-                  ? "No issues in this repository"
-                  : "No matching issues"}
+                  ? isPlane
+                    ? "No work items in this project"
+                    : "No issues in this repository"
+                  : `No matching ${noun}`}
           </div>
         )}
       </Panel>

@@ -13,6 +13,7 @@ import {
 import { APP_NAME } from "../lib/native";
 import {
   workspace,
+  displayHost,
   type Folder,
   type ProjectChange,
   type Saved,
@@ -104,7 +105,7 @@ export function ProjectSettings({
       <p>
         {p.name}
         <br />
-        {p.host}
+        {displayHost(p.host)}
       </p>
       <fieldset disabled={busy}>
         {confirm ? (
@@ -112,7 +113,7 @@ export function ProjectSettings({
             <p>
               Remove this project from {APP_NAME} and clear its cached issues,
               milestones, display name and folder link? Read history is kept for
-              re-adding. Your files and remote repository stay untouched.
+              re-adding. Your files and remote project stay untouched.
             </p>
             <div className="actions">
               <button

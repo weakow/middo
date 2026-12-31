@@ -89,7 +89,7 @@ pub fn current<'a>(
         .iter()
         .find(|m| {
             !m.inherited
-                && m.id > 0
+                && m.id.git_id().is_ok()
                 && m.id == displayed.id
                 && m.name == displayed.name
                 && m.closed == displayed.closed
@@ -119,7 +119,7 @@ fn verify(value: &Value, m: &Milestone, project: Option<i64>) -> Result<(), &'st
     } else {
         "due_on"
     };
-    if identity(value, project) != Some(m.id)
+    if identity(value, project).map(Into::into) != Some(m.id)
         || value["title"] != m.name
         || value["state"] != state
         || value.get("description") != Some(&json!(m.description))
@@ -141,6 +141,7 @@ impl Repository<'_> {
         self.writable().await?;
         let (method, path) = if let Some(m) = old {
             let (method, number) = match self.access {
+                Access::Plane(..) => return Err(super::plane::READ_ONLY),
                 Access::Github(token) => {
                     let rows = github::pages(
                         &self.client,
@@ -148,9 +149,9 @@ impl Repository<'_> {
                         &format!("repos/{}/milestones?state=all", self.name),
                     )
                     .await?;
-                    (Method::PATCH, moves::github_number(&rows, m.id)?)
+                    (Method::PATCH, moves::github_number(&rows, m.id.git_id()?)?)
                 }
-                Access::Gitlab(..) => (Method::PUT, m.id),
+                Access::Gitlab(..) => (Method::PUT, m.id.git_id()?),
             };
             let path = format!("milestones/{number}");
             verify(&self.get(&path).await?, m, project)?;
@@ -160,7 +161,7 @@ impl Repository<'_> {
         };
         let response = self.send(method, &path, &body).await?;
         identity(&response, project)
-            .filter(|id| old.is_none_or(|m| m.id == *id))
+            .filter(|id| old.is_none_or(|m| m.id == (*id).into()))
             .ok_or(UNKNOWN)
     }
 }

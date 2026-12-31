@@ -1,15 +1,60 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+// Keep existing numeric JSON (including revision inputs) and preserve full Plane UUIDs.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RemoteId {
+    Number(i64),
+    Uuid(Uuid),
+}
+
+impl RemoteId {
+    pub fn git_id(self) -> Result<i64, &'static str> {
+        match self {
+            Self::Number(n) if n > 0 => Ok(n),
+            _ => Err("This operation requires a GitHub or GitLab ID."),
+        }
+    }
+}
+
+impl From<i64> for RemoteId {
+    fn from(value: i64) -> Self {
+        Self::Number(value)
+    }
+}
+
+impl std::fmt::Display for RemoteId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(n) => n.fmt(f),
+            Self::Uuid(id) => id.fmt(f),
+        }
+    }
+}
+
+impl TryFrom<String> for RemoteId {
+    type Error = uuid::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.parse::<i64>() {
+            Ok(n) => Ok(Self::Number(n)),
+            Err(_) => Uuid::parse_str(&value).map(Self::Uuid),
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Issue {
-    pub id: i64,
+    pub id: RemoteId,
     pub number: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
     pub title: String,
     pub body: String,
     pub author: String,
     pub closed: bool,
     pub reason: Option<String>,
-    pub milestone_id: Option<i64>,
+    pub milestone_id: Option<RemoteId>,
     pub labels: Vec<Label>,
     pub assignees: Vec<String>,
     pub created: String,
@@ -19,14 +64,14 @@ pub struct Issue {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Label {
-    pub id: i64,
+    pub id: RemoteId,
     pub name: String,
     pub color: String,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Milestone {
-    pub id: i64,
+    pub id: RemoteId,
     #[serde(default)]
     pub inherited: bool,
     pub name: String,

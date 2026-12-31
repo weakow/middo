@@ -1,11 +1,18 @@
-use crate::{domain::Issue, storage::DB, sync::Workspace};
+use crate::{
+    domain::{Issue, RemoteId},
+    storage::DB,
+    sync::Workspace,
+};
 use sqlx::{types::Json, SqliteConnection, SqlitePool};
 use tauri::State;
 
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub struct Row {
     project: i64,
-    issue: i64,
+    #[sqlx(try_from = "String")]
+    issue: RemoteId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    identifier: Option<String>,
     number: i64,
     title: String,
     updated: String,
@@ -36,7 +43,7 @@ pub async fn record(
         ON CONFLICT(project,remote_id) DO UPDATE SET current_revision=excluded.current_revision",
     )
     .bind(project)
-    .bind(issue.id)
+    .bind(issue.id.to_string())
     .bind(initial.then_some(&revision))
     .bind(&revision)
     .execute(db)
@@ -67,7 +74,10 @@ pub async fn upgrade(pool: &SqlitePool) -> sqlx::Result<()> {
 
 async fn list(pool: &SqlitePool) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(
-        "SELECT * FROM review_inbox ORDER BY julianday(updated) DESC,project,number DESC",
+        "SELECT r.project,CAST(r.issue AS TEXT) AS issue,r.number,r.title,r.updated,r.closed,r.reason,
+                json_extract(i.payload,'$.identifier') AS identifier
+         FROM review_inbox r JOIN issues i ON r.project=i.project AND r.issue=i.remote_id
+         ORDER BY julianday(r.updated) DESC,r.project,r.number DESC",
     )
     .fetch_all(pool)
     .await
@@ -84,7 +94,7 @@ pub async fn inbox(
 #[derive(serde::Deserialize)]
 pub struct Review {
     project: i64,
-    issue: i64,
+    issue: RemoteId,
     revision: String,
     review_revision: String,
 }
@@ -102,7 +112,7 @@ async fn mark(pool: &SqlitePool, action: &Review) -> Result<(), &'static str> {
     let changed=sqlx::query("UPDATE review_state SET reviewed=?1,read_at_review=?2
         WHERE project=?3 AND remote_id=?4 AND (reviewed IS NOT current_revision OR current_revision=?1)
         AND EXISTS(SELECT 1 FROM issues WHERE project=?3 AND remote_id=?4)")
-        .bind(&action.review_revision).bind(&action.revision).bind(action.project).bind(action.issue)
+        .bind(&action.review_revision).bind(&action.revision).bind(action.project).bind(action.issue.to_string())
         .execute(&mut *tx).await.map_err(|_|DB)?.rows_affected();
     if changed != 1 {
         return Err("Issue unavailable or already reviewed. Check the latest revision.");
@@ -158,7 +168,7 @@ fn reviews_follow_content_not_reading_or_metadata_and_survive_removal() {
         .unwrap();
         assert!(list(&db).await.unwrap().is_empty());
         snapshot.issues[0].assignees.push("casey".into());
-        snapshot.issues[0].milestone_id = Some(8);
+        snapshot.issues[0].milestone_id = Some(8.into());
         save(&db, a, "org/maps", &snapshot, 2, false, 0)
             .await
             .unwrap();
@@ -207,5 +217,63 @@ fn reviews_follow_content_not_reading_or_metadata_and_survive_removal() {
             .await
             .unwrap();
         assert_eq!(list(&db).await.unwrap()[0].reason, "Changed since review");
+    })
+}
+
+#[test]
+fn plane_order_and_review_follow_uuids_through_snapshot_replacement() {
+    use crate::{domain::Snapshot, storage::*};
+    use uuid::Uuid;
+    tauri::async_runtime::block_on(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review.db");
+        let db = open(&path).await.unwrap();
+        let uuid = |n| RemoteId::Uuid(Uuid::from_u128(n));
+        let project = add(&db, "plane:https://work.test/trails", uuid(1), "Maps")
+            .await
+            .unwrap();
+        let mut data = Snapshot {
+            issues: (2..=3).map(|n| serde_json::from_value(serde_json::json!({
+                "id":uuid(n),"number":n,"identifier":format!("MAP-{n}"),"title":"Map","author":"Alex",
+                "body":"Original","closed":false,"milestone_id":uuid(4),"labels":[],"assignees":[],
+                "created":"2026-01-01","updated":"2026-01-02","url":"test"
+            })).unwrap()).collect(),
+            milestones: vec![],
+        };
+        save(&db, project, "Maps", &data, 1, true, 0).await.unwrap();
+        assert!(list(&db).await.unwrap().is_empty());
+        let ids = [uuid(3), uuid(2)];
+        assert!(order_issues(&db, project, None, false, &ids).await.is_err());
+        order_issues(&db, project, Some(uuid(4)), false, &ids)
+            .await
+            .unwrap();
+        data.issues[1].body.push_str(" update");
+        save(&db, project, "Maps", &data, 2, true, 0).await.unwrap();
+        let rows = list(&db).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].issue, uuid(3));
+        assert_eq!(rows[0].identifier.as_deref(), Some("MAP-3"));
+        mark(
+            &db,
+            &Review {
+                project,
+                issue: rows[0].issue,
+                revision: data.issues[1].read_revision(),
+                review_revision: data.issues[1].review_revision(),
+            },
+        )
+        .await
+        .unwrap();
+        db.close().await;
+        let db = open(&path).await.unwrap();
+        assert!(list(&db).await.unwrap().is_empty());
+        let cache = cached(&db, project).await.unwrap();
+        let item = cache
+            .issues
+            .iter()
+            .find(|row| row.issue.id == uuid(3))
+            .unwrap();
+        assert_eq!(item.position, Some(0));
+        assert!(item.reviewed && item.unread);
     })
 }

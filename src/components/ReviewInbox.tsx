@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Inbox, X } from "lucide-react";
 import type { useProjects } from "../app/useProjects";
+import { displayHost } from "../lib/projects";
 import { Status } from "./Reader";
 
 type Model = ReturnType<typeof useProjects>;
@@ -58,12 +59,12 @@ function Queue({
           (p) =>
             [
               p.id,
-              `${p.alias ? p.alias + " · " : ""}${p.host}/${p.name}`,
+              `${p.alias ? p.alias + " · " : ""}${displayHost(p.host)}/${p.name}`,
             ] as const,
         ),
   );
   const rows = model.inbox.filter((row) =>
-    `${sources.get(row.project)} #${row.number} ${row.title} ${row.reason}`
+    `${sources.get(row.project)} #${row.number} ${row.identifier ?? ""} ${row.title} ${row.reason}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -136,7 +137,8 @@ function Queue({
             <span className="min-w-0">
               <span className="block truncate">{row.title}</span>
               <small className="block wrap-anywhere">
-                {sources.get(row.project)} · #{row.number} · {row.reason}
+                {sources.get(row.project)} ·{" "}
+                {row.identifier ?? `#${row.number}`} · {row.reason}
               </small>
             </span>
           </button>

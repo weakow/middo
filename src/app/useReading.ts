@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { workspace, type Issue } from "../lib/projects";
+import { workspace, type Issue, type RemoteId } from "../lib/projects";
 
-type Displayed = { project: number; issue: number; revision: string };
+type Displayed = { project: number; issue: RemoteId; revision: string };
 type Action = Displayed & { read: boolean };
 
 export function useReading(

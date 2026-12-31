@@ -10,7 +10,9 @@
 
 Project settings support local display names, persistent ordering and confirmed removal. GitHub projects also support optional checkout links with remote selection and desktop actions.
 
-**GitLab and project selection.** A separate PAT connection supports GitLab.com or one self-managed HTTPS site. Both providers use the same searchable multi-select picker. Only confirmed projects appear in the shared sidebar and sync issues and milestones. Both support offline reading and revision-aware unread counts.
+**GitLab and project selection.** A separate PAT connection supports GitLab.com or one self-managed HTTPS site. GitHub and GitLab share the searchable multi-select picker. Only confirmed projects appear in the shared sidebar and sync issues and milestones. Both support offline reading and revision-aware unread counts.
+
+**Plane.** Plane Cloud and self-hosted Plane support one workspace connection, project selection, work item search, milestone or cycle grouping and offline reading. Ordering, read status and review are local. See the [Plane checks](phase-1-validation.md#plane) for live and simulated coverage.
 
 **Credential access.** Projects share one in-memory credential per provider during an app session. A failed read pauses that provider until the user retries. A macOS desktop smoke test with simulated keyring and GitLab responses verified that two projects share the initial read, denial stops further reads and explicit retry restores sync.
 

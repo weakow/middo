@@ -1,4 +1,4 @@
-use crate::domain::{CachedIssue, CachedProject, Entry, Issue, Snapshot};
+use crate::domain::{CachedIssue, CachedProject, Entry, Issue, RemoteId, Snapshot};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
     types::Json,
@@ -31,11 +31,14 @@ pub async fn open(path: &Path) -> Result<SqlitePool, &'static str> {
     Ok(pool)
 }
 
+// SQLite INTEGER affinity stores decimal keys as integers and hyphenated UUIDs as
+// text. Cast on read so SQLx can decode either kind without rewriting history.
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub struct Project {
     pub id: i64,
     pub host: String,
-    pub remote_id: i64,
+    #[sqlx(try_from = "String")]
+    pub remote_id: RemoteId,
     pub name: String,
     pub alias: Option<String>,
     pub directory: Option<String>,
@@ -48,14 +51,15 @@ pub struct Project {
 pub struct SyncTarget {
     pub host: String,
     pub generation: i64,
-    pub remote_id: i64,
+    #[sqlx(try_from = "String")]
+    pub remote_id: RemoteId,
     pub full_at: Option<i64>,
     pub cursor: Option<i64>,
 }
 
 pub async fn sync_target(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<SyncTarget>> {
     sqlx::query_as(
-        "SELECT host,remote_id,full_at,cursor,generation FROM projects
+        "SELECT host,CAST(remote_id AS TEXT) AS remote_id,full_at,cursor,generation FROM projects
          LEFT JOIN sync_state ON project=id WHERE id=? AND position IS NOT NULL",
     )
     .bind(id)
@@ -65,7 +69,7 @@ pub async fn sync_target(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Sync
 
 pub async fn projects(pool: &SqlitePool) -> sqlx::Result<Vec<Project>> {
     sqlx::query_as(
-        "SELECT id,host,remote_id,name,refreshed,alias,d.path AS directory,d.remote,
+        "SELECT id,host,CAST(remote_id AS TEXT) AS remote_id,name,refreshed,alias,d.path AS directory,d.remote,
         (SELECT COUNT(*) FROM issue_read_status WHERE project=projects.id AND unread) AS unread
         FROM projects LEFT JOIN sync_state s ON s.project=id LEFT JOIN directory_links d ON d.project=id WHERE position IS NOT NULL ORDER BY position",
     )
@@ -73,7 +77,12 @@ pub async fn projects(pool: &SqlitePool) -> sqlx::Result<Vec<Project>> {
     .await
 }
 
-pub async fn add(pool: &SqlitePool, host: &str, remote: i64, name: &str) -> sqlx::Result<i64> {
+pub async fn add(
+    pool: &SqlitePool,
+    host: &str,
+    remote: impl Into<RemoteId>,
+    name: &str,
+) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "INSERT INTO projects(host,remote_id,name,position)
  VALUES(?,?,?,(SELECT COALESCE(MAX(position),0)+1 FROM projects))
@@ -81,7 +90,7 @@ pub async fn add(pool: &SqlitePool, host: &str, remote: i64, name: &str) -> sqlx
  position=COALESCE(projects.position,excluded.position) RETURNING id",
     )
     .bind(host)
-    .bind(remote)
+    .bind(remote.into().to_string())
     .bind(name)
     .fetch_one(pool)
     .await
@@ -100,11 +109,11 @@ async fn upgrade_read_state(pool: &SqlitePool) -> sqlx::Result<()> {
         sqlx::query("UPDATE issues SET revision=? WHERE project=? AND remote_id=?")
             .bind(&revision)
             .bind(project)
-            .bind(issue.id)
+            .bind(issue.id.to_string())
             .execute(&mut *tx)
             .await?;
         sqlx::query("INSERT OR IGNORE INTO read_state SELECT project,?,? FROM read_baselines WHERE project=?")
-            .bind(issue.id).bind(revision).bind(project).execute(&mut *tx).await?;
+            .bind(issue.id.to_string()).bind(revision).bind(project).execute(&mut *tx).await?;
     }
     tx.commit().await
 }
@@ -112,16 +121,17 @@ async fn upgrade_read_state(pool: &SqlitePool) -> sqlx::Result<()> {
 pub async fn set_read(
     pool: &SqlitePool,
     project: i64,
-    issue: i64,
+    issue: impl Into<RemoteId>,
     revision: &str,
     read: bool,
 ) -> sqlx::Result<bool> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let issue = issue.into().to_string();
     let current: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM issues WHERE project=? AND remote_id=? AND revision=?)",
     )
     .bind(project)
-    .bind(issue)
+    .bind(&issue)
     .bind(revision)
     .fetch_one(&mut *tx)
     .await?;
@@ -129,14 +139,14 @@ pub async fn set_read(
         if read {
             sqlx::query("INSERT OR REPLACE INTO read_state VALUES(?,?,?)")
                 .bind(project)
-                .bind(issue)
+                .bind(&issue)
                 .bind(revision)
                 .execute(&mut *tx)
                 .await?;
         } else {
             sqlx::query("DELETE FROM read_state WHERE project=? AND remote_id=?")
                 .bind(project)
-                .bind(issue)
+                .bind(&issue)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -206,27 +216,27 @@ pub async fn save_activity(
 pub async fn order_issues(
     pool: &SqlitePool,
     project: i64,
-    milestone: Option<i64>,
+    milestone: Option<RemoteId>,
     closed: bool,
-    ids: &[i64],
+    ids: &[RemoteId],
 ) -> Result<(), &'static str> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(|_| DB)?;
-    let current: Vec<i64> = sqlx::query_scalar(
-        "SELECT remote_id FROM issues WHERE project=? AND json_extract(payload,'$.milestone_id') IS ?
-         AND json_extract(payload,'$.closed')=? ORDER BY remote_id")
-        .bind(project).bind(milestone).bind(closed)
+    let current: Vec<String> = sqlx::query_scalar(
+        "SELECT CAST(remote_id AS TEXT) FROM issues WHERE project=? AND json_extract(payload,'$.milestone_id') IS json_extract(?, '$')
+         AND json_extract(payload,'$.closed')=? ORDER BY CAST(remote_id AS TEXT)")
+        .bind(project).bind(Json(milestone)).bind(closed)
         .fetch_all(&mut *tx).await.map_err(|_| DB)?;
-    let mut supplied = ids.to_vec();
+    let mut supplied: Vec<_> = ids.iter().map(ToString::to_string).collect();
     supplied.sort_unstable();
     if current.len() < 2 || supplied != current {
         return Err("The group changed. Check the latest issues and try again.");
     }
     sqlx::query(
         "INSERT OR REPLACE INTO issue_positions(project,issue,milestone,closed,position)
-        SELECT ?,value,?,?,key FROM json_each(?)",
+        SELECT ?,value,json_extract(?, '$'),?,key FROM json_each(?)",
     )
     .bind(project)
-    .bind(milestone)
+    .bind(Json(milestone))
     .bind(closed)
     .bind(Json(ids))
     .execute(&mut *tx)
@@ -270,7 +280,7 @@ pub async fn save(
         crate::review::record(&mut tx, id, issue, initial).await?;
         sqlx::query("INSERT OR REPLACE INTO issues VALUES(?,?,?,?)")
             .bind(id)
-            .bind(issue.id)
+            .bind(issue.id.to_string())
             .bind(Json(issue))
             .bind(issue.read_revision())
             .execute(&mut *tx)
@@ -306,12 +316,12 @@ pub async fn save(
     for m in &data.milestones {
         sqlx::query("INSERT OR REPLACE INTO milestones VALUES(?,?,?)")
             .bind(id)
-            .bind(m.id)
+            .bind(m.id.to_string())
             .bind(Json(m))
             .execute(&mut *tx)
             .await?;
     }
-    // GitLab milestones, including inherited ones, have no per-project counts.
+    // GitLab and Plane groups need per-project counts.
     // Recount after merging the delta so unchanged issues still contribute.
     if !data.milestones.is_empty() {
         sqlx::query(
@@ -386,9 +396,13 @@ fn manual_positions_survive_sync_and_relaunch_but_cannot_mix_groups() {
         save(&db, id, "team/tools", &rows, 1, true, 0)
             .await
             .unwrap();
-        order_issues(&db, id, None, false, &[2, 1]).await.unwrap();
+        order_issues(&db, id, None, false, &[2.into(), 1.into()])
+            .await
+            .unwrap();
         for ids in [[2, 2], [2, 3], [4, 1], [1, 9]] {
-            assert!(order_issues(&db, id, None, false, &ids).await.is_err());
+            assert!(order_issues(&db, id, None, false, &ids.map(Into::into))
+                .await
+                .is_err());
         }
         save(&db, id, "team/tools", &rows, 2, true, 0)
             .await
@@ -401,7 +415,7 @@ fn manual_positions_survive_sync_and_relaunch_but_cannot_mix_groups() {
             cache
                 .issues
                 .iter()
-                .find(|r| r.issue.id == 2)
+                .find(|r| r.issue.id == 2.into())
                 .unwrap()
                 .position,
             Some(0)

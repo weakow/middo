@@ -969,6 +969,7 @@ dependencies = [
  "cssparser",
  "foldhash 0.2.0",
  "html5ever",
+ "memchr",
  "precomputed-hash",
  "selectors",
  "tendril",
@@ -2328,6 +2329,7 @@ dependencies = [
 name = "middo"
 version = "0.1.0"
 dependencies = [
+ "dom_query",
  "git2",
  "keyring",
  "reqwest",
@@ -2341,6 +2343,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

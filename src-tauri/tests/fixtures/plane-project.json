@@ -1,0 +1,9 @@
+{
+  "id": "10000000-0000-4000-a000-000000000001",
+  "name": "Trail Maps",
+  "identifier": "MAP",
+  "description": "Offline trail maps",
+  "cycle_view": true,
+  "network": 0,
+  "archived_at": null
+}

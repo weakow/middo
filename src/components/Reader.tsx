@@ -110,7 +110,7 @@ export function Reader({
           <Status closed={i.closed} />
           {i.closed ? "Closed" : "Open"}
         </span>
-        <span className="muted">/</span> Issue #{i.number}
+        <span className="muted">/</span> {i.identifier ?? `Issue #${i.number}`}
         {edit && (
           <button title="Edit issue" aria-label="Edit issue" onClick={edit}>
             <Pencil />
@@ -161,24 +161,33 @@ export function Reader({
                 aria-keyshortcuts="m"
               >
                 <Milestone />
-                {i.milestone ?? "No Milestone"}
+                {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
               </button>
             ) : (
               <>
                 <Milestone />
-                {i.milestone ?? "No Milestone"}
+                {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
               </>
+            )}
+            {i.identifier && i.reason && (
+              <span className="tag">{i.reason}</span>
+            )}
+            {i.identifier && !!i.assignees?.length && (
+              <span className="muted ml-2">
+                Assigned to {i.assignees.join(", ")}
+              </span>
             )}
             {i.labels.map((l) => (
               <span key={l.name} className="tag">
                 {l.name}
               </span>
             ))}
-            {i.assignees?.map((a) => (
-              <span className="tag" key={"@" + a}>
-                @{a}
-              </span>
-            ))}
+            {!i.identifier &&
+              i.assignees?.map((a) => (
+                <span className="tag" key={"@" + a}>
+                  @{a}
+                </span>
+              ))}
             {review && (
               <button
                 className="ml-auto"
