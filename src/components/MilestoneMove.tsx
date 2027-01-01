@@ -17,7 +17,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { providerOf, type Issue, type Saved } from "../lib/projects";
-import { Status } from "./Reader";
+import { IssueStatus } from "./IssueStatus";
 
 export type MoveChoice = { issue: Issue; destination?: string };
 type Insertion = { number: number; after: boolean };
@@ -185,6 +185,7 @@ export function DraggableIssue({
     data: { issue: i },
     disabled: !enabled && !manual,
   });
+  const labels = i.labels.filter((l) => l.name !== i.workflow?.label);
   return (
     <button
       className="issue"
@@ -203,18 +204,18 @@ export function DraggableIssue({
       aria-current={selected}
       onClick={onClick}
     >
-      <Status closed={i.closed} />
+      <IssueStatus item={i} variant="icon" />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2">{i.title}</span>
         <small>
-          {i.identifier ?? `#${i.number}`}
-          {i.labels.length > 0 && (
-            <>
-              <i />
-              <span className="truncate">
-                {i.labels.map((l) => l.name).join(", ")}
-              </span>
-            </>
+          <span className="issueNumber truncate">
+            {i.identifier ?? `#${i.number}`}
+          </span>
+          <IssueStatus item={i} variant="text" />
+          {labels.length > 0 && (
+            <span className="issueLabels truncate">
+              {labels.map((l) => l.name).join(", ")}
+            </span>
           )}
           <time className="ml-auto">
             {new Date(i.updated).toLocaleDateString("en-US", {

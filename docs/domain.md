@@ -12,6 +12,14 @@ Rust normalizes provider issues and milestones. SQLite separates project members
 - Cache remote issues by stable identity. Retain display number, title, body, execution state and reason, milestone, labels, assignees, author, timestamps and URL. Exclude pull requests. Labels retain provider identity, name and color. Milestones carry identity, title, description, state, due date and completion counts. No Milestone represents a missing association.
 - Device SyncState tracks progress, freshness, baseline completion and incremental cursors. Clearing cache must preserve projects and personal ReadState and ReviewState.
 
+## Issue relationships
+
+A relationship belongs to one source project and stable issue ID. It records a kind (`parent`, `child`, `blocks`, `blocked_by`, `related` or `duplicate`) and a target ID on the same provider site or Plane workspace. Resolve targets against active project snapshots, never by matching a bare issue number across repositories. Exclude self-references and duplicate edges. An ambiguous or unresolved target contributes to the group size but has no navigable summary. Only show a closed fraction if every child resolves.
+
+A child edge may also contain a read-only GitLab Task from the same project when the hierarchy identifies its canonical project path and number. Prefer an ordinary issue matching the stable ID when available. Task previews belong to the parent lookup only and never create standalone issues, review entries, ordering positions or read history.
+
+The project snapshot may contain a parent ID. A separate lookup distinguishes unknown relationships from a verified empty list. Neither hierarchy metadata nor relationship changes enter read or review revisions. Removing the source issue or its project clears the lookup. Removing a target project makes its issues unavailable to other projects.
+
 ## Issue activity
 
 An activity snapshot belongs to one project and stable issue ID. Each entry has a kind, provider key, timestamp, author and text. System entries are not reply targets. Comments and events are independent of content revisions and review. Keep the previous complete conversation on partial fetches. Removing an issue or project clears its cached activity.
@@ -31,6 +39,10 @@ Creation requires a nonblank single-line title and a saved project or a sample s
 Issue edits are bound to the project, stable issue ID and displayed revision. Compare title, body, label names and assignee usernames against the original; only changed fields are writable. Revalidate the provider issue identity, update timestamp and assignment before submitting. Failed writes never enter an offline queue.
 
 Execution is open or closed. Reading compares the last read revision to current content. Review is absent, current or changed since review.
+
+Workflow is a display projection of execution, not a separate editable state. It carries a kind (`open`, `progress`, `review`, `completed`, `cancelled` or `closed`), a display name and an optional source label. Plane retains its state name and optional state group. Older snapshots without the group still display the name. For GitHub and GitLab, only unambiguous, whole-label matches refine open issues. Scope prefixes such as `status::` are allowed. Closure reasons take precedence over labels. Filtering by stage never changes the open/closed partition used for ordering or counts.
+
+Neither workflow nor the optional Plane group enters the reading or review fingerprints. A label change can still affect reading without triggering a new review.
 
 Rust hashes a fixed JSON tuple with SHA-256 and prefixes the result with `read:v1:`. In order, the fields are title, body, closed flag, state reason, milestone ID, sorted label ID/name pairs and sorted lowercased assignee logins or Plane display names. The current GitHub adapter stores logins, so an account rename may appear as an assignment change. Label colors, timestamps, reactions and collection order have no effect. The `review:v1:` fingerprint uses the same encoding for just the title, body, closed flag and state reason.
 

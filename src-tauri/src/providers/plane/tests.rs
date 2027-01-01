@@ -9,6 +9,26 @@ use std::{
 const USER: &str = include_str!("../../../tests/fixtures/plane-user.json");
 const PROJECT: &str = include_str!("../../../tests/fixtures/plane-project.json");
 const ITEMS: &str = include_str!("../../../tests/fixtures/plane-work-items.json");
+
+#[test]
+fn keeps_only_exact_workspace_item_links_in_descriptions() {
+    let site = Site::parse("https://work.test/base", "trails").unwrap();
+    let mut item = serde_json::from_str::<Page<WorkItem>>(ITEMS)
+        .unwrap()
+        .results
+        .remove(0);
+    let href = format!(
+        "https://work.test/base/trails/projects/{}/work-items/{}",
+        item.project, item.id
+    );
+    item.description_html = Some(format!(
+        "<a href=\"{href}\">Route</a> <a href=\"{href}?key=private\">Query</a>"
+    ));
+    let md = body(&item, &site);
+    assert!(md.contains(&href));
+    assert!(!md.contains("private"));
+    assert!(!is_item_link(&href.replace("trails", "other"), &site));
+}
 const CYCLES: &str = include_str!("../../../tests/fixtures/plane-cycles.json");
 const MILESTONES: &str = include_str!("../../../tests/fixtures/plane-milestones.json");
 const ID: Uuid = uuid::uuid!("10000000-0000-4000-a000-000000000001");
@@ -166,6 +186,7 @@ fn keeps_html_inert_and_uuid_read_history_durable() {
             assert!(!first.body.contains(hidden));
         }
         assert!(!first.closed);
+        assert_eq!(snapshot.issues[1].parent_id, Some(first.id));
         assert!(snapshot.issues[1].closed);
         assert_eq!(snapshot.issues[1].body, "Remove duplicates");
         let temp = tempfile::tempdir().unwrap();
@@ -192,6 +213,18 @@ fn keeps_html_inert_and_uuid_read_history_durable() {
         );
         assert_eq!(storage::projects(&db).await.unwrap()[0].remote_id, remote);
         let cached = storage::cached(&db, id).await.unwrap();
+        for (number, group, name) in [
+            (42, "started", "In progress"),
+            (420, "cancelled", "Cancelled"),
+        ] {
+            let row = cached
+                .issues
+                .iter()
+                .find(|r| r.issue.number == number)
+                .unwrap();
+            assert_eq!(row.issue.plane_group.as_deref(), Some(group));
+            assert_eq!(row.workflow.name, name);
+        }
         assert_eq!(cached.milestones[0].open_issues, 1);
         assert!(cached.issues.iter().all(|i| !i.unread));
         let item_id = first.id;

@@ -21,6 +21,7 @@
       "id": "20000000-0000-4000-a000-000000000002",
       "project": "10000000-0000-4000-a000-000000000001",
       "sequence_id": 420,
+      "parent": "20000000-0000-4000-a000-000000000001",
       "name": "Old paths",
       "description_html": null,
       "description_stripped": "Remove duplicates",

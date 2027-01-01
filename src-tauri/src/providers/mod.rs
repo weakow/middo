@@ -10,6 +10,7 @@ pub mod issues;
 pub mod milestones;
 pub mod moves;
 pub mod plane;
+pub mod relations;
 
 #[derive(Deserialize, Serialize)]
 struct Account {

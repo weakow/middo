@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 export type RemoteId = number | string;
+export type Workflow = {
+  kind: "open" | "progress" | "review" | "completed" | "cancelled" | "closed";
+  name: string;
+  label?: string;
+};
 export function gitId(id: RemoteId | undefined) {
   if (typeof id !== "number" || id <= 0)
     throw "This action requires a GitHub or GitLab project.";
@@ -7,8 +12,10 @@ export function gitId(id: RemoteId | undefined) {
 }
 export type Issue = {
   id?: RemoteId;
+  parent_id?: RemoteId;
   identifier?: string;
   reason?: string | null;
+  workflow?: Workflow;
   number: number;
   title: string;
   body: string;
@@ -80,11 +87,39 @@ export function displayHost(host: string) {
 }
 export type InboxRow = Pick<
   Issue,
-  "number" | "identifier" | "title" | "updated" | "closed"
+  "number" | "identifier" | "title" | "updated" | "closed" | "workflow"
 > & {
   project: number | string;
   issue: RemoteId;
   reason: "New" | "Changed" | "Changed since review";
+};
+export type Relation = {
+  kind: "parent" | "child" | "blocks" | "blocked_by" | "related" | "duplicate";
+  item:
+    | (Pick<
+        Issue,
+        "number" | "identifier" | "title" | "closed" | "workflow"
+      > & {
+        project: RemoteId;
+        id: RemoteId;
+        task?: Issue;
+      })
+    | null;
+};
+export type Destination = { project: RemoteId } & (
+  { issue: RemoteId } | { number: number }
+);
+export type ReadingPlace = {
+  project: RemoteId;
+  issue: RemoteId;
+  label: string;
+  view: {
+    query: string;
+    filter: string;
+    scroll: number;
+    list: number;
+    activity: boolean;
+  };
 };
 export type Entry = {
   key: string;
@@ -117,6 +152,10 @@ export type ProjectChange =
   | { kind: "up" | "down" | "remove" | "unlink" }
   | { kind: "rename"; alias: string };
 export const workspace = {
+  relations: (
+    target: { project: number; issue: RemoteId; revision: string },
+    refresh: boolean,
+  ) => invoke<Relation[] | null>("issue_relations", { target, refresh }),
   inbox: () => invoke<InboxRow[]>("inbox"),
   review: (action: {
     project: number;

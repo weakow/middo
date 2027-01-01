@@ -6,7 +6,7 @@ One Tauri 2 executable embeds a Vite React app. Strict TypeScript in src/app own
 
 `pnpm dev` starts Tauri, whose development hook runs `pnpm dev:web` to serve the frontend. The same frontend command works alone for browser previews. `pnpm build:mac:sample` embeds the built frontend in a debug bundle with the macOS identifier `app.middo.desktop.sample` so Finder can distinguish it from the release app.
 
-Tailwind and semantic CSS variables style native controls, Radix menus and Lucide icons. React Markdown uses unified with remark-gfm, rehype-sanitize and rehype-highlight. Raw HTML is skipped. Links and images render as text until controlled platform opening and image privacy options exist. The packaged CSP limits connections to IPC and restricts image sources.
+Tailwind and semantic CSS variables style native controls, Radix menus and Lucide icons. React Markdown uses unified with remark-gfm, rehype-sanitize and rehype-highlight. Raw HTML is skipped. The reader matches sanitized text and links against known project paths for internal navigation. Code, external links and images remain inert. The packaged CSP limits connections to IPC and restricts image sources.
 
 `src/lib/native.ts` invokes `app_info` and expects `version`, `platform` and `profile` strings serialized by Rust. The webview waits for `local`, `liveDev` or `release` before requesting projects. These profiles show samples only after a successful empty project list. Initial lookup failures offer retry instead of showing fixtures. Browser preview bypasses IPC. No filesystem, shell or provider permissions are granted to the webview.
 
@@ -42,11 +42,13 @@ TanStack Query schedules typed IPC requests on startup, addition, stale selectio
 
 GitLab project requests use numeric IDs. Project issues include both states and use `updated_after` for incremental refresh. The adapter fetches project and inherited milestones and resolves issue label names to IDs and colors using the project labels endpoint when needed. SQLite derives milestone counts after merging the issue delta, so group totals reflect only the current project.
 
-Plane refreshes the complete work item list on every sync. It uses `work-items/` and retries the older `issues/` route only on a missing first page. Expanded state, user and label data are resolved from project collections when only IDs are returned. Rust converts HTML descriptions to Markdown with `dom_query`, removes link targets and substitutes image alt text before the existing sanitized renderer. A nonempty milestone list takes precedence over cycles. The adapter reads membership for each nonempty group and SQLite derives project counts. On HTTP 429 with a short retry interval or reset time, Middo retries the same page once. Persistent rate limits and incomplete pages abort the refresh.
+Plane refreshes the complete work item list on every sync. It uses `work-items/` and retries the older `issues/` route only on a missing first page. Expanded state, user and label data are resolved from project collections when only IDs are returned. Rust converts HTML descriptions to Markdown with `dom_query`, keeps only canonical work item links in the same workspace and substitutes image alt text before the existing sanitized renderer. A nonempty milestone list takes precedence over cycles. The adapter reads membership for each nonempty group and SQLite derives project counts. On HTTP 429 with a short retry interval or reset time, Middo retries the same page once. Persistent rate limits and incomplete pages abort the refresh.
 
 Rust excludes concurrent sync for the same project and caps network jobs at two. Credential changes wait for active requests. Each run resolves the current repository name by ID, fetches all milestone pages and requests issues in both states. The adapter excludes pull requests and observes GitHub rate-limit headers. After the first full fetch, GitHub and GitLab issue deltas use the previous start time minus two minutes. Manual refresh and daily reconciliation fetch all issues. Each collection is limited to 1,000 pages of 100. Failed requests and malformed pages abort before writing. A single transaction publishes both collections, project name and cursor. Only full issue fetches remove missing issues. Future cache clearing must invalidate sync metadata as well.
 
 ## Moving issues between milestones
+
+`cached_project` and `inbox` derive the same workflow from the cached issue in `domain/workflow.rs`. The inbox query removes the description before decoding issue metadata and keeps the personal review reason separate. The optional Plane state group travels in the existing JSON payload. No migration, additional provider request or workflow write is needed. React shares `IssueStatus` across views and filters locally. Only samples simulate label changes in the frontend.
 
 Same-group sorting is independent of remote moves. React retains each project's sort mode as a layout preference. `order_issues` validates the complete permutation of one milestone and state under a SQLite write lock, including rows hidden by filters. Migration 0005 stores stable IDs and positions outside the replaceable cache. Sync drops positions for removed or regrouped issues. No provider access is needed.
 
@@ -63,6 +65,16 @@ Remote moves, edits, creation and activity require a GitHub or GitLab connection
 `create_issue` shares the locked repository operation and full refresh. Rust validates the target, translates GitHub milestone numbers and posts once. The reported ID and number must match a refreshed issue before React reveals its actual group.
 
 `save_milestone` compares the displayed milestone fields to both cache and provider before sending a partial update. GitHub uses the current milestone number and UTC dates, GitLab the project milestone ID and calendar dates. Only project-scoped GitLab responses qualify for writes. Both paths require a matching refresh.
+
+## Issue relationships
+
+`issue_relations` reads migration 0008's per-issue relationship list first. After a short dwell, connected readers request a refresh through the shared network semaphore. Rust checks the displayed revision and project membership, then verifies the generation, revision and update timestamp again before replacing the list. A failed lookup leaves the previous list and the project snapshot intact. SQLite resolves ordinary issue summaries without descriptions against current memberships on the same host.
+
+GitLab Tasks may be absent from REST issue lists. The hierarchy query requests task fields alongside child IDs and falls back to IDs on older schemas. Rust validates the exact site, project path and IID, discards the optional `?iid_path=true` suffix and stores same-project task details in the parent's relationship JSON. Older ID-only rows still decode. If the target has no ordinary issue row, the webview opens a read-only task dialog with sanitized Markdown over the existing parent reader.
+
+GitHub issue summaries select fixed parent, sub-issue and dependency routes. Same-repository parent numbers resolve against the merged snapshot. GitLab uses REST issue links and a read-only GraphQL query for the hierarchy widget, checking project and work item IDs on each page. Plane parent UUIDs come from the project snapshot; other relations use the work item endpoint. Provider credentials never follow URLs found in content or relationship metadata.
+
+React resolves inline references within a project or by matching a saved repository path. A bounded session history stores the previous issue, filters, scroll offsets and conversation expansion, not issue bodies. Following a link uses the same milestone reveal and focus path as the Review Inbox.
 
 ## Issue activity
 
@@ -84,7 +96,7 @@ Both personal tables reference projects directly and survive cache replacement. 
 
 ## Review Inbox
 
-Migration 0007 separates first-snapshot baselines from explicit reviews. The `review` module seeds upgraded projects with a committed sync row. Every issue upsert stores the current review fingerprint in the sync transaction. The `review_inbox` view joins current issues to active memberships and compares content to the last explicit review or the initial baseline. `inbox` returns summary rows without descriptions. `mark_reviewed` stores the displayed fingerprints locally. React opens a result by project and stable issue ID, clears filters, expands the actual cached milestone and focuses the issue.
+Migration 0007 separates first-snapshot baselines from explicit reviews. The `review` module seeds upgraded projects with a committed sync row. Every issue upsert stores the current review fingerprint in the sync transaction. The `review_inbox` view joins current issues to active memberships and compares content to the last explicit review or the initial baseline. `inbox` returns summary rows without descriptions. `mark_reviewed` stores the displayed fingerprints locally. React opens a result by project and stable issue ID, clears the search, selects Open for active issues or All for closed ones, expands the actual cached milestone and focuses the issue.
 
 The useReading hook schedules local actions only on deliberate selection. It cancels the timer on selection or revision changes, window blur, hidden documents and explicit actions. Returning focus starts a fresh one-second interval. Read changes invalidate the selected cache and project summaries.
 

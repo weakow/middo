@@ -35,12 +35,15 @@ import {
   type Project,
   type Issue,
   type Saved,
+  type Destination,
+  type ReadingPlace,
 } from "../lib/projects";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useReading } from "./useReading";
 import { useProjects } from "./useProjects";
 import { Choice } from "../components/Menu";
-import { Reader } from "../components/Reader";
+import { RelatedReader } from "../components/Relationships";
+import { workflowOf } from "../components/IssueStatus";
 import { Activity } from "../components/Activity";
 import { IssueEditor } from "../components/IssueEditor";
 import { MilestoneManager } from "../components/MilestoneManager";
@@ -267,6 +270,13 @@ function Shell() {
     </Group>
   );
 }
+const defaultFilter = "Open";
+const stateFilters = ["All", defaultFilter, "Closed"];
+
+function temporaryFolds(query: string, filter: string) {
+  return !!query || (filter !== defaultFilter && filter !== "All");
+}
+
 function Workspace({
   model,
   project,
@@ -277,7 +287,9 @@ function Workspace({
   toggle: () => void;
 }) {
   const [query, search] = useState("");
-  const [filter, filterBy] = useState("All");
+  const [filter, filterBy] = useState(defaultFilter);
+  const filters = new Set(stateFilters);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const [selection, pick] = useState<RemoteId>();
   const isPlane = model.active && providerOf(model.active.host) === "Plane";
   const noun = isPlane ? "work items" : "issues";
@@ -297,16 +309,17 @@ function Workspace({
   const [orderError, setOrderError] = useState("");
   const ordering = useRef(false);
   const [filtered, setFiltered] = useState<Record<string, boolean>>({});
-  const { collapsed, fold } =
-    query || filter !== "All"
-      ? {
-          collapsed: filtered,
-          fold: (id: string, v: boolean) =>
-            setFiltered({ ...filtered, [id]: v }),
-        }
-      : prefs;
+  const { collapsed, fold } = temporaryFolds(query, filter)
+    ? {
+        collapsed: filtered,
+        fold: (id: string, v: boolean) => setFiltered({ ...filtered, [id]: v }),
+      }
+    : prefs;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const reader = useRef<HTMLDivElement>(null);
+  const returning = useRef<ReadingPlace["view"] | undefined>(undefined);
+  const [activityFor, restoreActivity] = useState<RemoteId>();
   const term = query.trim().toLowerCase();
   const exactNumber = /^#(\d+)$/.exec(term)?.[1];
   const exactIdentifier =
@@ -326,7 +339,7 @@ function Workspace({
       items: [] as Issue[],
       all: [] as Issue[],
       total: 0,
-      done: 0,
+      closedCount: 0,
       shut: collapsed[id] ?? (!term && filter === "All" && !!m.closed),
     };
   });
@@ -341,8 +354,17 @@ function Workspace({
         : (byMilestone.get(project.repo + "/" + key) ?? unassigned);
     group.total++;
     group.all.push(issue);
-    if (issue.closed) group.done++;
-    if (filter !== "All" && issue.closed !== (filter === "Closed")) continue;
+    if (issue.closed) group.closedCount++;
+    const stage = workflowOf(issue).name;
+    // A custom Plane stage can have the same name as an aggregate filter.
+    const option =
+      isPlane && (stateFilters.includes(stage) || stage.startsWith("Stage: "))
+        ? `Stage: ${stage}`
+        : stage;
+    filters.add(option);
+    if (filter === "Open" || filter === "Closed") {
+      if (issue.closed !== (filter === "Closed")) continue;
+    } else if (filter !== "All" && option !== filter) continue;
     if (exactNumber !== undefined) {
       if (issue.number !== Number(exactNumber)) continue;
     } else if (exactIdentifier) {
@@ -352,6 +374,7 @@ function Workspace({
       ![
         issue.title,
         issue.body,
+        stage,
         ...issue.labels.map((l) => l.name),
         "#" + issue.number,
         issue.identifier ?? "",
@@ -361,6 +384,8 @@ function Workspace({
     group.items.push(issue);
     count++;
   }
+  // Keep the selected stage available even if the last matching issue changes.
+  filters.add(filter);
   const displayed = groups.filter(
     (g) => dragging || g.items.length || (!term && filter === "All"),
   );
@@ -373,6 +398,31 @@ function Workspace({
       pick(selected.id ?? selected.number);
   }, [selected, selection]);
   const reading = useReading(model.active?.id, selected);
+  function follow(target: Destination) {
+    if (!selected) return;
+    const source = model.active?.id ?? project.repo;
+    const issue = selected.id ?? selected.number;
+    if (
+      source === target.project &&
+      "issue" in target &&
+      target.issue === issue
+    )
+      return;
+    model.follow(target, {
+      project: source,
+      issue,
+      label: selected.identifier ?? `#${selected.number}`,
+      view: {
+        query,
+        filter,
+        scroll: reader.current?.scrollTop ?? 0,
+        list: list.current?.scrollTop ?? 0,
+        activity: !!reader.current?.querySelector(
+          '.activity button[aria-expanded="true"]',
+        ),
+      },
+    });
+  }
   useEffect(() => {
     const target = model.jump;
     if (
@@ -382,24 +432,32 @@ function Workspace({
     )
       return;
     model.finishJump();
-    const issue = project.issues.find(
-      (i) => (i.id ?? i.number) === target.issue,
+    const issue = project.issues.find((i) =>
+      "issue" in target
+        ? (i.id ?? i.number) === target.issue
+        : i.number === target.number,
     );
     if (!issue) {
       setOrderError("This issue is no longer cached. Refresh the project.");
       return;
     }
     setOrderError("");
-    search("");
-    filterBy("All");
-    prefs.fold(
+    const view = "view" in target ? target.view : undefined;
+    returning.current = view;
+    restoreActivity(view?.activity ? (issue.id ?? issue.number) : undefined);
+    const nextQuery = view?.query ?? "";
+    const nextFilter = view?.filter ?? (issue.closed ? "All" : defaultFilter);
+    search(nextQuery);
+    filterBy(nextFilter);
+    const group =
       project.repo +
-        "/" +
-        (model.active
-          ? (issue.milestone_id ?? "none")
-          : (issue.milestone ?? "none")),
-      false,
-    );
+      "/" +
+      (model.active
+        ? (issue.milestone_id ?? "none")
+        : (issue.milestone ?? "none"));
+    if (temporaryFolds(nextQuery, nextFilter)) {
+      setFiltered((old) => ({ ...old, [group]: false }));
+    } else prefs.fold(group, false);
     pick(issue.id ?? issue.number);
     setFocusNumber(issue.number);
     reading.open(issue);
@@ -455,8 +513,15 @@ function Workspace({
     const row = list.current?.querySelector<HTMLButtonElement>(
       `[data-number="${focusNumber}"]`,
     );
-    row?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "nearest" });
+    const view = returning.current;
+    returning.current = undefined;
+    if (view && row) {
+      if (list.current) list.current.scrollTop = view.list;
+      if (reader.current) reader.current.scrollTop = view.scroll;
+    }
+    // Editing a workflow label can remove the edited issue from the filter.
+    (row ?? filterButton.current)?.focus({ preventScroll: true });
+    if (!view) row?.scrollIntoView({ block: "nearest" });
     setFocusNumber(undefined);
   }, [focusNumber]);
   function openIssue(i: Issue) {
@@ -478,6 +543,16 @@ function Workspace({
     function key(e: KeyboardEvent) {
       if (dragging || document.querySelector("[role=menu],dialog[open]"))
         return;
+      if (
+        model.previous &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key === "[" &&
+        e.target !== input.current
+      ) {
+        e.preventDefault();
+        model.back();
+        return;
+      }
       if (
         mode === "Manual" &&
         e.altKey &&
@@ -553,7 +628,7 @@ function Workspace({
             </button>
             <strong>{isPlane ? "Work items" : "Issues"}</strong>
             <span className="muted">{count}</span>
-            <div className="ml-auto flex">
+            <div className="ml-auto flex min-w-0">
               {!isPlane && (
                 <>
                   <button
@@ -584,13 +659,16 @@ function Workspace({
                 <ArrowDownWideNarrow />
               </Choice>
               <Choice
+                ref={filterButton}
                 label={`Filter ${noun}`}
                 value={filter}
                 change={filterBy}
-                options={["All", "Open", "Closed"]}
+                options={[...filters]}
               >
                 <ListFilter />
-                {filter}
+                <span className="filterValue truncate" title={filter}>
+                  {filter}
+                </span>
               </Choice>
             </div>
           </div>
@@ -684,14 +762,22 @@ function Workspace({
                 >
                   <ChevronRight className={g.shut ? "" : "rotate-90"} />
                   {g.name}
-                  <span className="ml-auto">
-                    {g.done}/{g.total}
+                  <span
+                    className="groupProgress"
+                    title={`${g.closedCount} of ${g.total} closed`}
+                  >
+                    {g.closedCount}/{g.total} closed{" "}
+                    <progress
+                      aria-hidden="true"
+                      value={g.closedCount}
+                      max={g.total || 1}
+                    />
+                    {g.total > 0 && (
+                      <span>
+                        {Math.round((100 * g.closedCount) / g.total)}%
+                      </span>
+                    )}
                   </span>
-                  <progress
-                    aria-label="Completed"
-                    value={g.done}
-                    max={g.total || 1}
-                  />
                 </button>
                 {!g.shut &&
                   g.items.map((i) => (
@@ -751,7 +837,7 @@ function Workspace({
                 if (editing === "new") {
                   const row = await model.create(details, target);
                   search("");
-                  filterBy("All");
+                  filterBy(defaultFilter);
                   prefs.fold(
                     project.repo +
                       "/" +
@@ -778,9 +864,21 @@ function Workspace({
       <Separator />
       <Panel id="reader" minSize="360px">
         {selected ? (
-          <Reader
+          <RelatedReader
             key={selected.id ?? selected.number}
             issue={selected}
+            scrollRef={reader}
+            back={
+              model.previous
+                ? { label: model.previous.label, go: model.back }
+                : undefined
+            }
+            project={project}
+            active={model.active}
+            saved={model.saved}
+            samples={model.samples}
+            connected={connected && !model.busy}
+            follow={follow}
             edit={canWrite ? () => setEditing(selected) : undefined}
             reading={reading}
             review={
@@ -795,15 +893,22 @@ function Workspace({
           >
             {!isPlane && (
               <Activity
+                key={activityFor}
                 issue={selected}
                 repo={project.repo}
                 project={model.active}
                 connected={connected}
+                initiallyOpen={activityFor === (selected.id ?? selected.number)}
               />
             )}
-          </Reader>
+          </RelatedReader>
         ) : (
           <div className="blank">
+            {model.previous && (
+              <button onClick={model.back}>
+                Back to {model.previous.label}
+              </button>
+            )}
             <Milestone />
             {count
               ? isPlane

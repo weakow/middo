@@ -2,25 +2,11 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import sanitize from "rehype-sanitize";
 import highlight from "rehype-highlight";
-import {
-  CircleCheck,
-  CircleDot,
-  Milestone,
-  Copy,
-  Check,
-  Pencil,
-} from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Milestone, Copy, Check, Pencil, ArrowLeft } from "lucide-react";
+import { useState, type ReactNode, type Ref } from "react";
 import type { Issue } from "../lib/projects";
-export function Status({ closed }: { closed: boolean }) {
-  const Icon = closed ? CircleCheck : CircleDot;
-  return (
-    <Icon
-      aria-label={closed ? "Closed" : "Open"}
-      className={closed ? "closed" : "open"}
-    />
-  );
-}
+import { IssueStatus } from "./IssueStatus";
+import { IssueReference, linkReferences } from "./IssueLinks";
 function Code({ children }: { children?: ReactNode }) {
   const [state, set] = useState("Copy code");
   return (
@@ -57,12 +43,12 @@ export function RichText({ body }: { body: string }) {
     <div className="markdown">
       <Markdown
         remarkPlugins={[gfm]}
-        rehypePlugins={[sanitize, highlight]}
+        rehypePlugins={[sanitize, linkReferences, highlight]}
         skipHtml
         components={{
           pre: Code,
           img: ({ alt }) => <span>{alt}</span>,
-          a: ({ children }) => <span>{children}</span>,
+          a: IssueReference,
         }}
       >
         {body}
@@ -77,6 +63,10 @@ export function Reader({
   review,
   move,
   edit,
+  back,
+  relations,
+  scrollRef,
+  task = false,
 }: {
   issue: Issue;
   children?: ReactNode;
@@ -84,6 +74,10 @@ export function Reader({
   review?: { current: boolean; mark: () => Promise<void> };
   move?: () => void;
   edit?: () => void;
+  back?: { label: string; go: () => void };
+  relations?: ReactNode;
+  scrollRef?: Ref<HTMLDivElement>;
+  task?: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState("");
@@ -106,11 +100,20 @@ export function Reader({
   return (
     <article>
       <div className="bar">
-        <span className="flex items-center gap-2">
-          <Status closed={i.closed} />
-          {i.closed ? "Closed" : "Open"}
+        {back && (
+          <button
+            title={`Back to ${back.label}`}
+            aria-label={`Back to ${back.label}`}
+            onClick={back.go}
+          >
+            <ArrowLeft />
+          </button>
+        )}
+        <IssueStatus item={i} />
+        <span className="truncate">
+          {i.identifier ?? `${task ? "Task" : "Issue"} #${i.number}`}
         </span>
-        <span className="muted">/</span> {i.identifier ?? `Issue #${i.number}`}
+        {task && <span className="ml-auto">Read-only</span>}
         {edit && (
           <button title="Edit issue" aria-label="Edit issue" onClick={edit}>
             <Pencil />
@@ -131,7 +134,7 @@ export function Reader({
           {reading.error}
         </p>
       )}
-      <div className="scroll">
+      <div className="scroll" ref={scrollRef}>
         <div className="document">
           <h1>{i.title}</h1>
           <div className="author">
@@ -163,14 +166,11 @@ export function Reader({
                 <Milestone />
                 {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
               </button>
-            ) : (
+            ) : task ? null : (
               <>
                 <Milestone />
                 {i.milestone ?? (i.identifier ? "Ungrouped" : "No Milestone")}
               </>
-            )}
-            {i.identifier && i.reason && (
-              <span className="tag">{i.reason}</span>
             )}
             {i.identifier && !!i.assignees?.length && (
               <span className="muted ml-2">
@@ -205,7 +205,12 @@ export function Reader({
             )}
           </div>
           {error && <p role="alert">{error}</p>}
-          <RichText body={i.body} />
+          {relations}
+          {task && !i.body.trim() ? (
+            <p className="muted mt-4">No description.</p>
+          ) : (
+            <RichText body={i.body} />
+          )}
           {children}
         </div>
       </div>

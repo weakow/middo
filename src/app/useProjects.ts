@@ -17,12 +17,19 @@ import {
   type AddFailure,
   type Issue,
   type InboxRow,
+  type Destination,
+  type ReadingPlace,
   type IssueDetails,
   type Created,
   type Milestone,
   type MilestoneDraft,
 } from "../lib/projects";
-import { projects, sampleInbox, sampleRevision } from "../fixtures/projects";
+import {
+  projects,
+  sampleInbox,
+  sampleRevision,
+  sampleWorkflow,
+} from "../fixtures/projects";
 
 const refreshMs = { active: 60_000, inactive: 300_000 };
 const local = {
@@ -42,7 +49,8 @@ export function useProjects() {
   const [selected, select] = useState<number | string>();
   const [samples, setSamples] = useState(projects);
   const [reviewed, setReviewed] = useState<Record<string, string>>({});
-  const [jump, setJump] = useState<InboxRow>();
+  const [jump, setJump] = useState<Destination | ReadingPlace>();
+  const [trail, setTrail] = useState<ReadingPlace[]>([]);
   const [moving, setMoving] = useState<number>();
   const [paused, setPaused] = useState(new Set<string>());
   const [blocked, setBlocked] = useState(new Set<Provider>());
@@ -115,6 +123,7 @@ export function useProjects() {
   async function change(id: number, action: ProjectChange) {
     await workspace.change(id, action);
     if (action.kind === "remove") {
+      setTrail([]);
       const index = saved.findIndex((p) => p.id === id);
       if (active?.id === id) select((saved[index + 1] ?? saved[index - 1])?.id);
       manual.current.delete(id);
@@ -199,6 +208,7 @@ export function useProjects() {
     });
     if (first !== undefined) {
       await reload();
+      setTrail([]);
       select(first);
     }
     return failures;
@@ -317,6 +327,7 @@ export function useProjects() {
         ...details,
         author: "You",
         closed: false,
+        workflow: sampleWorkflow(details.labels),
         updated: now,
         created: now,
         labels: details.labels.map((name) => ({ name })),
@@ -373,6 +384,9 @@ export function useProjects() {
             : {
                 ...i,
                 ...details,
+                workflow: i.closed
+                  ? i.workflow
+                  : sampleWorkflow(details.labels),
                 labels: details.labels.map((name) => ({ name })),
                 updated: new Date().toISOString(),
               },
@@ -472,13 +486,28 @@ export function useProjects() {
     inboxLoading: !showSamples && inbox.isLoading,
     retryInbox: () => inbox.refetch(),
     jump,
+    previous: trail.at(-1),
+    follow: (target: Destination, from: ReadingPlace) => {
+      setTrail((old) => [...old.slice(-29), from]);
+      setJump(target);
+      select(target.project);
+    },
+    back: () => {
+      const last = trail.at(-1);
+      if (!last) return;
+      setTrail((old) => old.slice(0, -1));
+      setJump(last);
+      select(last.project);
+    },
     finishJump: () => setJump(undefined),
     cacheReady: !active || cache.isFetched,
     openInboxRow: (row: InboxRow) => {
+      setTrail([]);
       setJump(row);
       select(row.project);
     },
     select: (id: number | string) => {
+      setTrail([]);
       setJump(undefined);
       select(id);
     },

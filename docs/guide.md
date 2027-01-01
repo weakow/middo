@@ -56,7 +56,7 @@ One GitLab site and account can stay connected alongside GitHub. Changing sites 
 
 Use a system-trusted HTTPS certificate. A Plane instance on this computer can also use HTTP with `localhost`, `127.0.0.1` or `[::1]`, including a custom port. For a separate machine on your network, use HTTPS. The server must expose the Plane v1 API at the entered address without redirects.
 
-Middo reads the project's work item list and groups items by milestone. If the project has no milestones or the edition lacks the milestone endpoint, Middo uses cycles when enabled. Items outside the active grouping appear under **Ungrouped**. Rich text is converted to Markdown. Links and images stay inert. Middo does not request separate archives, comments or attachments.
+Middo reads the project's work item list and groups items by milestone. If the project has no milestones or the edition lacks the milestone endpoint, Middo uses cycles when enabled. Items outside the active grouping appear under **Ungrouped**. Rich text is converted to Markdown. Work item references can open in Middo. External links and images stay inert. Middo does not request separate archives, comments or attachments.
 
 Plane access is read-only. Personal order, read status and [Review Inbox](#review-inbox) work offline. Create, edit, move and comment in Plane itself. Each refresh loads the complete project. If a refresh fails, the previous snapshot stays available.
 
@@ -88,7 +88,7 @@ All providers share one sidebar. Samples appear only when the workspace has no s
 
 Short names expand to paths when needed to distinguish projects. Hover for the full path. Use **…** beside a saved project to open Project settings. Save a local display name or clear it to use the repository name. Move up and Move down change the sidebar order. The selected issue stays open.
 
-**Remove project** requires confirmation. Middo drops the cached issues, activity, milestones, sync progress, display name and directory link. It keeps the project identity, read and review history and milestone expansion preferences so you can add it again. Removal leaves the remote project, local files and account connection untouched.
+**Remove project** requires confirmation. Middo drops the cached issues, relationships, activity, milestones, sync progress, display name and directory link. It keeps the project identity, read and review history and milestone expansion preferences so you can add it again. Removal leaves the remote project, local files and account connection untouched.
 
 ### Optional local checkout (GitHub only)
 
@@ -100,6 +100,8 @@ The macOS shortcuts use Finder, Terminal and Visual Studio Code. Windows targets
 
 ## Reading issues
 
+Each project starts with **Open**, including work in progress and in review. Milestones without matching issues are hidden. Choose **All** to include closed issues and empty milestones, or **Closed** to browse closed issues only. Search respects the current filter.
+
 Within each milestone, including **No Milestone**, open issues precede closed ones. **Sort issues** switches between **Manual** (default), **Updated**, **Created** and **Number**. Automatic modes show newest or highest first. Ties use the higher issue number. Read status does not affect the order.
 
 Manual starts in update order. Drag onto the upper or lower half of a row in the same group and state, or focus a row and press **Option/Alt + ↑/↓**. The line shows where it will land. Saved projects remember positions locally, even offline or after switching sort modes. New arrivals follow ranked rows. Sample positions last for the session.
@@ -108,9 +110,31 @@ The first complete sync starts with existing issues read. Upgraded projects use 
 
 Select an issue by clicking or using the arrow keys and keep it visible in the focused window for one second to mark it read. Automatic previews and refreshes leave it alone. Use **Mark as read** or **Mark as unread** in the reader toolbar for immediate control. Both work offline and affect only this local workspace. Marking an issue unread keeps it unread until the next deliberate visit or manual action.
 
+### Workflow stages
+
+The icon and text beside an issue show the same stage as the reader and Review Inbox. Hover over the stage to see the underlying open or closed state and any label used to identify the stage.
+
+- **GitHub and GitLab:** On open issues, labels such as `In Progress`, `WIP`, `status::in review`, `Ready for review` or `状态:进行中` indicate work in progress or in review. If the labels disagree or none match, Middo shows **Open** or **Reopened**. The reader still lists the original labels.
+- **Closed issues:** The provider state takes precedence over labels. GitHub can distinguish **Completed**, **Not planned** and **Duplicate**. Without a recognized reason, Middo shows **Closed**.
+- **Plane:** Middo shows the project's own state name, including custom names. Completed and cancelled work both count as closed.
+
+Search by stage name or choose a stage in the filter menu. **Open** and **Closed** always include all stages in that state. A Plane stage with the same name has a separate option such as **Stage: Open**. The milestone count and percentage include all issues in the group, even during search or filtering. **2/5 closed** means two issues are closed, not necessarily completed.
+
+Stages work offline from the last successful sync. **In Review** describes the work, not your personal review. Marking something read or reviewed never changes its stage.
+
+### Sub-issues and related work
+
+Look above the description for **Parent issue**, **Sub-issues** and related work. Each row shows the issue number or identifier, title and stage. The child count includes closed issues even when the list is filtered. Select a row or focus it and press **Enter** to open it. Collapse a group by selecting its heading.
+
+Descriptions and comments recognize references such as `#243`, `owner/repo#91`, `group/team/project#7` and canonical issue links to saved projects. Plane also recognizes local identifiers such as `MAP-42`. Use the back arrow, **Cmd+[** or **Ctrl+[** to return to the previous issue, search and filter. Following a reference never opens a browser or changes the provider.
+
+Relationship data depends on your access and provider version. GitHub supplies sub-issues and dependencies. GitLab supplies issue links and, where supported, work item hierarchy. Plane supplies parents and work item relations. Open the issue while connected to load its relationships. Previously loaded relationships remain available offline. If an item is missing from the cache, add and sync its project. Middo shows a missing count instead of guessing a title or closed state.
+
+Some GitLab sites omit **Tasks** from the project issue list. Open the parent while connected once to cache its same-project tasks. Select a task under **Sub-issues** to read its description, labels and assignees in a read-only window. Follow a sibling task reference, use the back arrow to retrace your steps or press **Esc** to return to the parent. These previews do not add issues to the list, unread counts or Review Inbox.
+
 ## Review Inbox
 
-Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title or reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.
+Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title, stage or review reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears the list search and expands the destination. Inbox results and issue links use **Open** for active issues and **All** for closed ones.
 
 The first complete sync (or the last cached snapshot on upgrade) establishes a starting point. **New** means first seen afterward. **Changed** and **Changed since review** track title, description, open/closed state and state reason. Comments, labels and assignments do not trigger review.
 
@@ -136,7 +160,7 @@ After a successful move, Middo expands the destination and focuses the issue in 
 
 ## Create an issue
 
-Choose **+** above the issue list, enter a title and optionally add Markdown, labels, assignees and a milestone. Check the target before choosing **Create issue**. Middo clears search and filters and focuses the new row. If the result is uncertain, copy your draft, cancel and refresh before starting another issue. Nothing is queued offline. Samples are session-only.
+Choose **+** above the issue list, enter a title and optionally add Markdown, labels, assignees and a milestone. Check the target before choosing **Create issue**. Middo clears the search, selects **Open** and focuses the new row. If the result is uncertain, copy your draft, cancel and refresh before starting another issue. Nothing is queued offline. Samples are session-only.
 
 ## Edit an issue
 

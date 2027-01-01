@@ -1,0 +1,68 @@
+{
+  "github": {
+    "html_url": "https://github.com/example/maps/issues/7",
+    "parent_issue_url": "https://api.github.com/repos/example/maps/issues/3",
+    "sub_issues_summary": { "total": 2, "completed": 1 },
+    "issue_dependencies_summary": { "total_blocking": 3, "blocked_by": 0 }
+  },
+  "gitlab": {
+    "data": {
+      "project": {
+        "id": "gid://gitlab/Project/817",
+        "workItems": {
+          "nodes": [
+            {
+              "id": "gid://gitlab/WorkItem/910",
+              "widgets": [
+                {},
+                {
+                  "parent": { "id": "gid://gitlab/WorkItem/909" },
+                  "children": {
+                    "nodes": [
+                      {
+                        "id": "gid://gitlab/WorkItem/911",
+                        "iid": "47",
+                        "workItemType": { "name": "Task" },
+                        "webUrl": "https://git.test/base/team/maps/-/work_items/47?iid_path=true",
+                        "title": "Restore the map",
+                        "state": "OPEN",
+                        "author": { "username": "alex" },
+                        "createdAt": "2026-05-01T12:00:00Z",
+                        "updatedAt": "2026-05-02T12:00:00Z",
+                        "widgets": [
+                          {
+                            "description": "**Restore** the last map. See #48."
+                          },
+                          { "assignees": { "nodes": [{ "username": "sam" }] } },
+                          {
+                            "labels": {
+                              "nodes": [
+                                {
+                                  "id": "gid://gitlab/ProjectLabel/19",
+                                  "title": "In progress",
+                                  "color": "#ffcd34"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      { "id": "gid://gitlab/WorkItem/912" }
+                    ],
+                    "pageInfo": { "hasNextPage": true, "endCursor": "page-two" }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "link": { "id": 913, "iid": 7, "link_type": "is_blocked_by" },
+  "plane": {
+    "blocking": ["20000000-0000-4000-a000-000000000002"],
+    "relates_to": ["20000000-0000-4000-a000-000000000003"],
+    "blocked_by": []
+  }
+}

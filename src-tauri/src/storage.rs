@@ -157,7 +157,7 @@ pub async fn set_read(
 
 pub async fn cached(pool: &SqlitePool, id: i64) -> sqlx::Result<CachedProject> {
     let mut tx = pool.begin().await?;
-    let issues = sqlx::query_as(
+    let mut issues: Vec<CachedIssue> = sqlx::query_as(
         "SELECT payload,revision,unread,p.position,r.current_revision,
             r.reviewed IS NOT NULL AND r.reviewed=r.current_revision FROM issue_read_status i
             LEFT JOIN review_state r ON r.project=i.project AND r.remote_id=i.remote_id
@@ -170,18 +170,44 @@ pub async fn cached(pool: &SqlitePool, id: i64) -> sqlx::Result<CachedProject> {
     .await?
     .into_iter()
     .map(
-        |(Json(issue), revision, unread, position, review_revision, reviewed)| CachedIssue {
-            issue,
-            revision,
-            review_revision,
-            reviewed,
-            unread,
-            position,
+        |(Json::<Issue>(issue), revision, unread, position, review_revision, reviewed)| {
+            CachedIssue {
+                workflow: issue.workflow(),
+                issue,
+                revision,
+                review_revision,
+                reviewed,
+                unread,
+                position,
+            }
         },
     )
     .collect();
     let milestones=sqlx::query_scalar("SELECT payload FROM milestones WHERE project=? ORDER BY json_extract(payload,'$.closed'),remote_id").bind(id).fetch_all(&mut *tx).await?.into_iter().map(|Json(v)|v).collect();
     tx.commit().await?;
+    // Parents and children can arrive in different deltas. Resolve only
+    // same-repository references against the complete local snapshot.
+    if issues.iter().any(|row| {
+        row.issue
+            .github_links
+            .as_ref()
+            .is_some_and(|l| l.local_parent_number.is_some())
+    }) {
+        let ids: std::collections::HashMap<_, _> = issues
+            .iter()
+            .map(|row| (row.issue.number, row.issue.id))
+            .collect();
+        for row in &mut issues {
+            if let Some(n) = row
+                .issue
+                .github_links
+                .as_ref()
+                .and_then(|l| l.local_parent_number)
+            {
+                row.issue.parent_id = ids.get(&n).copied();
+            }
+        }
+    }
     Ok(CachedProject { issues, milestones })
 }
 
@@ -297,6 +323,8 @@ pub async fn save(
     .await?;
     if full {
         sqlx::query("DELETE FROM issue_activity AS a WHERE project=? AND NOT EXISTS (SELECT 1 FROM issues i WHERE i.project=a.project AND i.remote_id=a.issue)")
+            .bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM issue_relations AS a WHERE project=? AND NOT EXISTS (SELECT 1 FROM issues i WHERE i.project=a.project AND i.remote_id=a.issue)")
             .bind(id).execute(&mut *tx).await?;
         let first = sqlx::query("INSERT OR IGNORE INTO read_baselines VALUES(?)")
             .bind(id)

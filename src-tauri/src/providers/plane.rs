@@ -353,6 +353,8 @@ pub async fn repository(site: &Site, token: &str, id: Uuid) -> Result<String, &'
 struct WorkItem {
     id: Uuid,
     project: Uuid,
+    parent: Option<Relation<Parent>>,
+    parent_id: Option<Uuid>,
     sequence_id: i64,
     name: String,
     description_html: Option<String>,
@@ -363,6 +365,11 @@ struct WorkItem {
     state: Relation<State>,
     created_at: String,
     updated_at: String,
+}
+
+#[derive(Deserialize)]
+struct Parent {
+    id: Uuid,
 }
 
 // Some self-hosted releases return IDs even with expand. Resolve only the
@@ -482,7 +489,20 @@ impl Api<'_> {
     }
 }
 
-fn body(item: &WorkItem) -> String {
+fn is_item_link(href: &str, site: &Site) -> bool {
+    let prefix = format!("{}/{}/projects/", site.url, site.workspace);
+    let Some(path) = href.strip_prefix(&prefix) else {
+        return false;
+    };
+    let mut parts = path.trim_end_matches('/').split('/');
+    let uuid = |s: &str| Uuid::parse_str(s).is_ok_and(|id| id.to_string() == s);
+    parts.next().is_some_and(uuid)
+        && matches!(parts.next(), Some("issues" | "work-items"))
+        && parts.next().is_some_and(uuid)
+        && parts.next().is_none()
+}
+
+fn body(item: &WorkItem, site: &Site) -> String {
     let Some(html) = item
         .description_html
         .as_deref()
@@ -491,7 +511,11 @@ fn body(item: &WorkItem) -> String {
         return item.description_stripped.clone().unwrap_or_default();
     };
     let document = Document::from(html);
-    document.select("a").remove_attr("href");
+    for link in document.select("a").nodes() {
+        if !link.attr("href").is_some_and(|s| is_item_link(&s, site)) {
+            link.remove_attr("href");
+        }
+    }
     for image in document.select("img, image-component").nodes() {
         let alt = image.attr("alt").unwrap_or_default();
         image.rename("span");
@@ -591,8 +615,13 @@ pub async fn changes(
             "backlog" | "unstarted" | "started" | "triage" => false,
             _ => return Err(INVALID),
         };
+        let parent = match &item.parent {
+            Some(Relation::Id(id)) => Some(*id),
+            Some(Relation::Expanded(parent)) => Some(parent.id),
+            None => item.parent_id,
+        };
         issues.push(Issue {
-            body: body(&item),
+            body: body(&item, site),
             id: RemoteId::Uuid(item.id),
             number: item.sequence_id,
             identifier: Some(format!("{}-{}", project.identifier, item.sequence_id)),
@@ -604,6 +633,11 @@ pub async fn changes(
                 .unwrap_or_else(|| "Unknown".into()),
             closed,
             reason: Some(state.name.clone()),
+            plane_group: Some(state.group.clone()),
+            parent_id: parent
+                .filter(|p| *p != item.id && !p.is_nil())
+                .map(RemoteId::Uuid),
+            github_links: None,
             milestone_id: None,
             labels: item_labels,
             assignees: item.assignees.iter().map(user_name).collect(),
@@ -617,6 +651,23 @@ pub async fn changes(
     }
     let milestones = api.groups(&project, &root, &mut issues).await?;
     Ok((project.name, Snapshot { issues, milestones }))
+}
+
+pub(super) async fn relations(
+    site: &Site,
+    token: &str,
+    project: Uuid,
+    issue: Uuid,
+) -> Result<serde_json::Value, &'static str> {
+    let api = Api::new(site, token)?;
+    api.get(&format!(
+        "{}{project}/work-items/{issue}/relations/",
+        api.projects()
+    ))
+    .await?
+    .json()
+    .await
+    .map_err(|_| INVALID)
 }
 
 #[cfg(test)]
