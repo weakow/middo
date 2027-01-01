@@ -96,7 +96,7 @@ Both personal tables reference projects directly and survive cache replacement. 
 
 ## Review Inbox
 
-Migration 0007 separates first-snapshot baselines from explicit reviews. The `review` module seeds upgraded projects with a committed sync row. Every issue upsert stores the current review fingerprint in the sync transaction. The `review_inbox` view joins current issues to active memberships and compares content to the last explicit review or the initial baseline. `inbox` returns summary rows without descriptions. `mark_reviewed` stores the displayed fingerprints locally. React opens a result by project and stable issue ID, clears filters, expands the actual cached milestone and focuses the issue.
+Migration 0007 separates first-snapshot baselines from explicit reviews. The `review` module seeds upgraded projects with a committed sync row. Every issue upsert stores the current review fingerprint in the sync transaction. The `review_inbox` view joins current issues to active memberships and compares content to the last explicit review or the initial baseline. `inbox` returns summary rows without descriptions. `mark_reviewed` stores the displayed fingerprints locally. React opens a result by project and stable issue ID, clears the search, selects Open for active issues or All for closed ones, expands the actual cached milestone and focuses the issue.
 
 The useReading hook schedules local actions only on deliberate selection. It cancels the timer on selection or revision changes, window blur, hidden documents and explicit actions. Returning focus starts a fresh one-second interval. Read changes invalidate the selected cache and project summaries.
 

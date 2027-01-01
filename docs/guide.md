@@ -100,6 +100,8 @@ The macOS shortcuts use Finder, Terminal and Visual Studio Code. Windows targets
 
 ## Reading issues
 
+Each project starts with **Open**, including work in progress and in review. Milestones without matching issues are hidden. Choose **All** to include closed issues and empty milestones, or **Closed** to browse closed issues only. Search respects the current filter.
+
 Within each milestone, including **No Milestone**, open issues precede closed ones. **Sort issues** switches between **Manual** (default), **Updated**, **Created** and **Number**. Automatic modes show newest or highest first. Ties use the higher issue number. Read status does not affect the order.
 
 Manual starts in update order. Drag onto the upper or lower half of a row in the same group and state, or focus a row and press **Option/Alt + ↑/↓**. The line shows where it will land. Saved projects remember positions locally, even offline or after switching sort modes. New arrivals follow ranked rows. Sample positions last for the session.
@@ -132,7 +134,7 @@ Some GitLab sites omit **Tasks** from the project issue list. Open the parent wh
 
 ## Review Inbox
 
-Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title, stage or review reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears list filters and expands the destination.
+Open **Review Inbox** in the sidebar to see items across saved projects, most recently updated first. Search by project, number, Plane identifier, title, stage or review reason. Use the arrow keys and Enter to open an issue, or Escape to go back. Middo switches projects, clears the list search and expands the destination. Inbox results and issue links use **Open** for active issues and **All** for closed ones.
 
 The first complete sync (or the last cached snapshot on upgrade) establishes a starting point. **New** means first seen afterward. **Changed** and **Changed since review** track title, description, open/closed state and state reason. Comments, labels and assignments do not trigger review.
 
@@ -158,7 +160,7 @@ After a successful move, Middo expands the destination and focuses the issue in 
 
 ## Create an issue
 
-Choose **+** above the issue list, enter a title and optionally add Markdown, labels, assignees and a milestone. Check the target before choosing **Create issue**. Middo clears search and filters and focuses the new row. If the result is uncertain, copy your draft, cancel and refresh before starting another issue. Nothing is queued offline. Samples are session-only.
+Choose **+** above the issue list, enter a title and optionally add Markdown, labels, assignees and a milestone. Check the target before choosing **Create issue**. Middo clears the search, selects **Open** and focuses the new row. If the result is uncertain, copy your draft, cancel and refresh before starting another issue. Nothing is queued offline. Samples are session-only.
 
 ## Edit an issue
 

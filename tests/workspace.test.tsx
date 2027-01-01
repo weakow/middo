@@ -33,6 +33,34 @@ afterEach(() => {
   vi.restoreAllMocks();
   usePreferences.setState({ collapsed: {}, theme: "System", sorts: {} });
 });
+async function showAllIssues(user = userEvent.setup()) {
+  screen.getByLabelText("Filter issues").focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitemradio", { name: "All" }));
+}
+it("defaults to non-closed issues each time a project opens", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const expectOpen = () => {
+    expect(screen.getByLabelText("Filter issues").textContent).toBe("Open");
+    expect(document.querySelector('.issue[data-closed="true"]')).toBeNull();
+  };
+  expectOpen();
+  expect(screen.queryByRole("button", { name: /Sharing/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /In Progress/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /In Review/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /2\/5 closed 40%/ })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /Editor polish/ }));
+  await showAllIssues(user);
+  expect(screen.getByRole("button", { name: /Cache recent/ })).toBeTruthy();
+  await user.click(screen.getByText("Beacon"));
+  expectOpen();
+  await user.click(screen.getByText("Atlas"));
+  expectOpen();
+  expect(
+    screen.getByRole("button", { name: /Editor polish/, expanded: false }),
+  ).toBeTruthy();
+});
 it("renders GFM and navigates issues and projects", async () => {
   const user = userEvent.setup();
   render(<App />);
@@ -46,6 +74,7 @@ it("renders GFM and navigates issues and projects", async () => {
   expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
     /Group alerts/,
   );
+  await showAllIssues(user);
   expect(screen.getByText("No issues")).toBeTruthy();
 });
 it("keeps branding out of the sidebar but retains the title and dialog name", async () => {
@@ -64,6 +93,7 @@ it("keeps branding out of the sidebar but retains the title and dialog name", as
 it("searches collapsed groups without changing saved expansion", async () => {
   const user = userEvent.setup();
   render(<App />);
+  await showAllIssues(user);
   const group = () => screen.getByText(/Sharing/);
   expect(group().getAttribute("aria-expanded")).toBe("false");
   await user.keyboard("/#227");
@@ -122,6 +152,7 @@ import { waitFor } from "@testing-library/react";
 it("shows stages independently from unread, local review and the closed count", async () => {
   const user = userEvent.setup();
   render(<App />);
+  await showAllIssues(user);
   const reader = () => within(screen.getByRole("article"));
   const stage = (number: number) =>
     within(
@@ -135,6 +166,7 @@ it("shows stages independently from unread, local review and the closed count", 
   expect(
     screen.getByText(/Offline mode/, { selector: ".groupTitle" }).textContent,
   ).toContain("2/5 closed");
+  screen.getByRole("button", { name: /Resume uploads/ }).focus();
   await user.keyboard("{ArrowDown}{ArrowDown}");
   expect(reader().getByText("In Review")).toBeTruthy();
   expect(
@@ -269,6 +301,7 @@ it("creates a sample issue under a collapsed milestone and reveals it outside se
   );
   await user.click(screen.getByText("Create issue"));
   await screen.findByRole("heading", { name: "Add a map" });
+  expect(screen.getByLabelText("Filter issues").textContent).toBe("Open");
   expect(document.activeElement?.textContent).toContain("Add a map");
   expect(screen.getByLabelText("Move to milestone").textContent).toContain(
     "Sharing",
@@ -318,6 +351,7 @@ it("manages sample releases without changing issue state or writing remotely", a
   const user = userEvent.setup();
   const save = vi.spyOn(workspace, "saveMilestone");
   render(<App />);
+  await showAllIssues(user);
   const button = screen.getByLabelText("Manage milestones");
   button.focus();
   await user.keyboard("{Enter}");
@@ -374,7 +408,7 @@ it("shows inherited GitLab milestones without edit actions", async () => {
   });
   vi.spyOn(workspace, "sync").mockResolvedValue("synced");
   render(<App />);
-  await screen.findByText("Shared");
+  await screen.findByText(/Updated /);
   await user.click(screen.getByLabelText("Manage milestones"));
   await user.selectOptions(screen.getByLabelText("Choose milestone"), "18");
   expect(screen.getByText(/Inherited milestones are read-only/)).toBeTruthy();
@@ -488,6 +522,7 @@ it("opens a sample inbox result by keyboard, reviews it and resurfaces edited co
   expect(document.activeElement).toBe(screen.getByLabelText("Search inbox"));
   await user.keyboard("Beacon{ArrowDown}{Enter}");
   await screen.findByRole("heading", { name: "Group alerts by service" });
+  expect(screen.getByLabelText("Filter issues").textContent).toBe("Open");
   await waitFor(() =>
     expect(document.activeElement?.textContent).toContain("Group alerts"),
   );
@@ -602,9 +637,7 @@ it("opens a closed sub-issue from a filtered parent and returns by keyboard", as
   const relations = vi.spyOn(workspace, "relations");
   render(<App />);
   const filter = screen.getByLabelText("Filter issues");
-  filter.focus();
-  await user.keyboard("{Enter}");
-  await user.click(await screen.findByRole("menuitemradio", { name: "Open" }));
+  expect(filter.textContent).toBe("Open");
   await user.keyboard("/#248");
   expect(screen.getByText("1/2 closed")).toBeTruthy();
   expect(screen.getByRole("link", { name: /#246 .*In Progress/ })).toBeTruthy();
@@ -631,6 +664,7 @@ it("follows sanitized references within and across sample projects and restores 
   render(<App />);
   await user.click(screen.getByRole("link", { name: "#243" }));
   await screen.findByRole("heading", { name: /Draft disappears/ });
+  expect(screen.getByLabelText("Filter issues").textContent).toBe("Open");
   await user.click(screen.getByRole("button", { name: "Back to #248" }));
   await user.click(screen.getByRole("link", { name: "alert routing" }));
   await screen.findByRole("heading", { name: "Group alerts by service" });
@@ -922,6 +956,8 @@ it("orders each milestone by open state, latest update and descending issue numb
   });
   const { container } = render(<App />);
   await screen.findByRole("button", { name: /Release/ });
+  expect(container.querySelectorAll("button.issue")).toHaveLength(3);
+  await showAllIssues();
   expect(
     Array.from(container.querySelectorAll<HTMLElement>("button.issue"), (row) =>
       Number(row.dataset.number),
@@ -966,7 +1002,7 @@ it("reorders in a milestone by pointer and keyboard and remembers the order acro
 
 function dragIssue(
   source: HTMLElement,
-  target: HTMLElement,
+  destination: HTMLElement | RegExp,
   releaseY: number | null = 190,
 ) {
   const bounds = (el: Element, top: number, height: number) =>
@@ -976,8 +1012,11 @@ function dragIssue(
   bounds(source, 30, 60);
   bounds(source.closest(".scroll")!, 0, 500);
   bounds(source.parentElement!, 0, 140);
-  if (target.parentElement !== source.parentElement)
-    bounds(target.parentElement!, 170, 60);
+  if (
+    destination instanceof HTMLElement &&
+    destination.parentElement !== source.parentElement
+  )
+    bounds(destination.parentElement!, 170, 60);
   const point = {
     clientX: 50,
     clientY: 55,
@@ -987,6 +1026,10 @@ function dragIssue(
   };
   fireEvent.pointerDown(source, point);
   fireEvent.pointerMove(document, { ...point, clientY: 75 });
+  if (destination instanceof RegExp) {
+    const target = screen.getByRole("button", { name: destination });
+    bounds(target.parentElement!, 170, 60);
+  }
   fireEvent.pointerMove(document, { ...point, clientY: 190 });
   if (releaseY !== null)
     fireEvent.pointerUp(document, { ...point, clientY: releaseY });
@@ -997,9 +1040,8 @@ it.each([55, 520])(
   (y) => {
     render(<App />);
     const row = screen.getByRole("button", { name: /Resume uploads/ });
-    const target = screen.getByRole("button", { name: /Sharing/ });
-    dragIssue(row, target, y);
-    expect(target.getAttribute("aria-expanded")).toBe("false");
+    dragIssue(row, /Sharing/, y);
+    expect(screen.queryByRole("button", { name: /Sharing/ })).toBeNull();
     expect(screen.getByLabelText("Move to milestone").textContent).toMatch(
       /Offline/,
     );
@@ -1007,16 +1049,17 @@ it.each([55, 520])(
   },
 );
 
-it("drags a sample into a collapsed milestone, opens it and keeps focus without IPC", async () => {
+it("drags a sample into a hidden, collapsed milestone and keeps focus without IPC", async () => {
   const remote = vi.spyOn(workspace, "move");
+  usePreferences
+    .getState()
+    .fold(`${projects[0].repo}/${projects[0].milestones[2].name}`, true);
   render(<App />);
   const row = screen.getByRole("button", { name: /Resume uploads/ });
-  const target = screen.getByRole("button", { name: /Sharing/ });
-  expect(target.getAttribute("aria-expanded")).toBe("false");
-  dragIssue(row, target);
-  await waitFor(() =>
-    expect(target.getAttribute("aria-expanded")).toBe("true"),
-  );
+  expect(screen.queryByRole("button", { name: /Sharing/ })).toBeNull();
+  dragIssue(row, /Sharing/);
+  const target = await screen.findByRole("button", { name: /Sharing/ });
+  expect(target.getAttribute("aria-expanded")).toBe("true");
   const moved = within(target.parentElement!).getByRole("button", {
     name: /Resume uploads/,
   });
@@ -1031,18 +1074,18 @@ it("cancels a drag without changing groups and exposes filtered destinations by 
   const user = userEvent.setup();
   render(<App />);
   const row = screen.getByRole("button", { name: /Resume uploads/ });
-  const target = screen.getByRole("button", { name: /Sharing/ });
+  const target = screen.getByRole("button", { name: /Editor polish/ });
   dragIssue(row, target, null);
   expect(target.parentElement?.className).toBe("dropTarget");
   fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(target.getAttribute("aria-expanded")).toBe("false");
+  expect(target.getAttribute("aria-expanded")).toBe("true");
   await user.keyboard("/#248");
-  expect(screen.queryByRole("button", { name: /Sharing/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Editor polish/ })).toBeNull();
   screen.getByRole("button", { name: /Resume uploads/ }).focus();
   await user.keyboard("m");
   const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByRole("option", { name: /Sharing/ })).toBeTruthy();
+  expect(dialog.getByRole("option", { name: /Editor polish/ })).toBeTruthy();
   await user.selectOptions(dialog.getByRole("combobox"), "No Milestone");
   await user.click(dialog.getByText("Move issue"));
   expect(
@@ -1094,6 +1137,7 @@ it("confirms one remote move, handles denied access, then refreshes the revision
     });
   render(<App />);
   const row = await screen.findByRole("button", { name: /Resume uploads/ });
+  await showAllIssues(user);
   const target = screen.getByRole("button", { name: /Next/ });
   vi.useFakeTimers();
   dragIssue(row, target);
@@ -1992,6 +2036,8 @@ it("reads cached Plane work items by identifier and binds read actions to their 
   render(<App />);
   await screen.findByText("Plane disconnected · Cached data");
   await screen.findByRole("heading", { name: base.title });
+  expect(screen.getByLabelText("Filter work items").textContent).toBe("Open");
+  expect(screen.queryByRole("button", { name: /Old paths/ })).toBeNull();
   expect(screen.getAllByText("In progress")).toHaveLength(2);
   expect(screen.getByRole("link", { name: /MAP-420 Old paths/ })).toBeTruthy();
   for (const name of ["MAP-420", "linked item"]) {

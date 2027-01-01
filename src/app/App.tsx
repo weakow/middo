@@ -270,7 +270,12 @@ function Shell() {
     </Group>
   );
 }
-const stateFilters = ["All", "Open", "Closed"];
+const defaultFilter = "Open";
+const stateFilters = ["All", defaultFilter, "Closed"];
+
+function temporaryFolds(query: string, filter: string) {
+  return !!query || (filter !== defaultFilter && filter !== "All");
+}
 
 function Workspace({
   model,
@@ -282,7 +287,7 @@ function Workspace({
   toggle: () => void;
 }) {
   const [query, search] = useState("");
-  const [filter, filterBy] = useState("All");
+  const [filter, filterBy] = useState(defaultFilter);
   const filters = new Set(stateFilters);
   const filterButton = useRef<HTMLButtonElement>(null);
   const [selection, pick] = useState<RemoteId>();
@@ -304,14 +309,12 @@ function Workspace({
   const [orderError, setOrderError] = useState("");
   const ordering = useRef(false);
   const [filtered, setFiltered] = useState<Record<string, boolean>>({});
-  const { collapsed, fold } =
-    query || filter !== "All"
-      ? {
-          collapsed: filtered,
-          fold: (id: string, v: boolean) =>
-            setFiltered({ ...filtered, [id]: v }),
-        }
-      : prefs;
+  const { collapsed, fold } = temporaryFolds(query, filter)
+    ? {
+        collapsed: filtered,
+        fold: (id: string, v: boolean) => setFiltered({ ...filtered, [id]: v }),
+      }
+    : prefs;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const reader = useRef<HTMLDivElement>(null);
@@ -442,15 +445,17 @@ function Workspace({
     const view = "view" in target ? target.view : undefined;
     returning.current = view;
     restoreActivity(view?.activity ? (issue.id ?? issue.number) : undefined);
-    search(view?.query ?? "");
-    filterBy(view?.filter ?? "All");
+    const nextQuery = view?.query ?? "";
+    const nextFilter = view?.filter ?? (issue.closed ? "All" : defaultFilter);
+    search(nextQuery);
+    filterBy(nextFilter);
     const group =
       project.repo +
       "/" +
       (model.active
         ? (issue.milestone_id ?? "none")
         : (issue.milestone ?? "none"));
-    if (view && (view.query || view.filter !== "All")) {
+    if (temporaryFolds(nextQuery, nextFilter)) {
       setFiltered((old) => ({ ...old, [group]: false }));
     } else prefs.fold(group, false);
     pick(issue.id ?? issue.number);
@@ -832,7 +837,7 @@ function Workspace({
                 if (editing === "new") {
                   const row = await model.create(details, target);
                   search("");
-                  filterBy("All");
+                  filterBy(defaultFilter);
                   prefs.fold(
                     project.repo +
                       "/" +

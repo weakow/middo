@@ -35,7 +35,7 @@ Select **Atlas**, press `/` and type `#248`. You should see “Resume uploads af
 | Clear search                      | `Esc`                                |
 | Resize a pane                     | `Tab` to its divider, then `←` / `→` |
 
-Search matches titles, bodies, labels and workflow stages. A standalone issue number such as `#248` selects an exact match.
+Projects default to **Open**. Choose **All** to include closed issues or **Closed** to see only those issues. Search matches titles, bodies, labels and workflow stages within the current filter. A standalone issue number such as `#248` selects an exact match.
 
 In **Atlas #248**, expand **Sub-issues** to see which of the two children is closed. Select **#239**, then use the back arrow to return. Follow **#243** or the **alert routing** link in the description to try [issue navigation](docs/guide.md#sub-issues-and-related-work) within Atlas or across projects.
 
